@@ -101,6 +101,18 @@ const routes = [
         meta: { title: "建议审核", requiresAuth: true, permission: "recommendation:review" },
       },
       {
+        path: "executions",
+        name: "AgentExecutions",
+        component: () => import("@/views/admin/executions/ExecutionList.vue"),
+        meta: { title: "变更执行", requiresAuth: true, permission: "diagnosis:read" },
+      },
+      {
+        path: "executions/:id",
+        name: "AgentExecutionDetail",
+        component: () => import("@/views/admin/executions/ExecutionDetail.vue"),
+        meta: { title: "执行详情", requiresAuth: true, permission: "diagnosis:read" },
+      },
+      {
         path: "audit",
         name: "AuditLog",
         component: () => import("@/views/AuditLog.vue"),

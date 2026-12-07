@@ -42,6 +42,9 @@
         <el-button type="danger" :loading="reviewing === item.id + ':reject'" @click="review(item, false)">驳回</el-button>
         <el-button type="primary" :loading="reviewing === item.id + ':approve'" @click="review(item, true)">通过</el-button>
       </div>
+      <div v-if="item.status === 'APPROVED' && EXECUTABLE_ACTIONS.includes(item.actionType) && canOperate" class="review-actions">
+        <el-button type="primary" plain :loading="preparing === item.id" @click="enterExecution(item)">生成执行记录</el-button>
+      </div>
       <p v-if="item.status === 'PENDING' && !canReview" class="muted">当前账号没有建议审核权限。</p>
     </section>
   </div>
@@ -49,13 +52,17 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listRecommendations, reviewRecommendation } from '@/api/agent-tasks'
+import { listRecommendations, reviewRecommendation, prepareExecution } from '@/api/agent-tasks'
 import { useAuthStore } from '@/stores/auth'
 import { CONFIDENCES, LOCATION_TYPES, RECOMMENDATIONS, taskTime } from '@/components/service/diagnosis-format'
 
 const auth = useAuthStore()
+const router = useRouter()
 const canReview = computed(() => auth.hasPermission('service:read') && auth.hasPermission('recommendation:review'))
+const canOperate = computed(() => auth.hasPermission('execution:operate'))
+const EXECUTABLE_ACTIONS = ['ROLLBACK', 'REDEPLOY']
 const STATUSES = {
   PENDING: { label: '待审核', type: 'warning' },
   APPROVED: { label: '已通过', type: 'success' },
@@ -67,6 +74,7 @@ const items = ref([])
 const loading = ref(false)
 const error = ref('')
 const reviewing = ref('')
+const preparing = ref('')
 const comments = ref({})
 
 /**
@@ -114,6 +122,24 @@ async function review(item, approve) {
 }
 
 onMounted(load)
+
+/**
+ * 由已通过建议生成受控执行记录并跳转详情。
+ * @param {object} item 当前建议
+ * @returns {Promise<void>} 跳转完成
+ */
+async function enterExecution(item) {
+  preparing.value = item.id
+  try {
+    const execution = await prepareExecution(item.id)
+    ElMessage.success('已生成执行 dry-run 预览')
+    if (execution?.id) router.push(`/admin/executions/${execution.id}`)
+  } catch (failure) {
+    ElMessage.error(failure.message || '生成执行记录失败，请刷新后重试')
+  } finally {
+    preparing.value = ''
+  }
+}
 </script>
 
 <style scoped>

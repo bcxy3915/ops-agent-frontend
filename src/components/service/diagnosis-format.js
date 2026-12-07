@@ -60,3 +60,24 @@ export function taskTime(value) {
   const date = new Date(text)
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { hour12: false })
 }
+
+/** 受控执行状态映射。 */
+export const EXECUTION_STATUS = {
+  PENDING_DRYRUN: { label: '待预览', type: 'info' },
+  DRY_RUN_READY: { label: '待二次批准', type: 'warning' },
+  APPROVED: { label: '待执行', type: 'primary' },
+  EXECUTING: { label: '执行中', type: 'primary' },
+  VERIFYING: { label: '验证中', type: 'primary' },
+  SUCCEEDED: { label: '执行成功', type: 'success' },
+  FAILED: { label: '执行失败', type: 'danger' },
+  COMPENSATING: { label: '补偿中', type: 'warning' },
+  COMPENSATED: { label: '已补偿', type: 'info' },
+  CANCELED: { label: '已取消', type: 'info' },
+  UNKNOWN: { label: '状态未知', type: 'info' },
+}
+
+/** 受控执行动作类型映射。 */
+export const EXECUTION_ACTIONS = {
+  ROLLBACK: { label: '回退版本', type: 'danger' },
+  REDEPLOY: { label: '重新部署', type: 'warning' },
+}

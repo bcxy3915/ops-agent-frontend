@@ -97,7 +97,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowLeft, MoreFilled, User, SwitchButton,
   Monitor, TrendCharts, Bell, SetUp, Collection, Document, User as UserIcon,
-  ChatDotRound, UserFilled, OfficeBuilding, Connection, Key, DocumentChecked
+  ChatDotRound, UserFilled, OfficeBuilding, Connection, Key, DocumentChecked, Operation
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
@@ -151,6 +151,7 @@ const navGroups = computed(() => {
         { path: '/admin/alerts', label: '告警中心', icon: Bell, visible: can('alert:read'), badge: alertBadge.value },
         { path: '/admin/oncall', label: '值班管理', icon: UserFilled, visible: can('oncall:manage') },
         { path: '/admin/alert-rules', label: '告警规则', icon: SetUp, visible: can('alert:manage') },
+        { path: '/admin/executions', label: '变更执行', icon: Operation, visible: can('execution:operate') },
       ],
     },
     {

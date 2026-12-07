@@ -64,3 +64,59 @@ export async function getRecommendation(id) {
 export async function reviewRecommendation(id, approve, comment) {
   return request.post(`/agent-recommendations/${encodeURIComponent(id)}/review`, { approve, comment })
 }
+
+/**
+ * 查询受控变更执行记录列表，可按服务与状态过滤。
+ * @param {object} params 过滤参数：serviceId、status、limit
+ * @returns {Promise<Array>} 执行摘要列表
+ */
+export async function listExecutions(params = {}) {
+  return request.get('/agent-executions', { params })
+}
+
+/**
+ * 读取执行记录详情，含编排步骤与对账明细。
+ * @param {string} id 执行记录标识
+ * @returns {Promise<object>} 执行详情
+ */
+export async function getExecution(id) {
+  return request.get(`/agent-executions/${encodeURIComponent(id)}`)
+}
+
+/**
+ * 由审核通过的建议生成执行 dry-run 预览。
+ * @param {string} recommendationId 来源建议标识
+ * @returns {Promise<object>} 执行详情
+ */
+export async function prepareExecution(recommendationId) {
+  return request.post(`/agent-executions/from-recommendation/${encodeURIComponent(recommendationId)}`)
+}
+
+/**
+ * 执行二次批准。
+ * @param {string} id 执行记录标识
+ * @param {string} comment 批准意见
+ * @returns {Promise<object>} 更新后的执行详情
+ */
+export async function approveExecution(id, comment) {
+  return request.post(`/agent-executions/${encodeURIComponent(id)}/approve`, { comment })
+}
+
+/**
+ * 触发受控执行；占位适配器不产生真实变更。
+ * @param {string} id 执行记录标识
+ * @returns {Promise<object>} 更新后的执行详情
+ */
+export async function runExecution(id) {
+  return request.post(`/agent-executions/${encodeURIComponent(id)}/execute`)
+}
+
+/**
+ * 取消尚未部署的执行记录。
+ * @param {string} id 执行记录标识
+ * @param {string} comment 取消意见
+ * @returns {Promise<object>} 更新后的执行详情
+ */
+export async function cancelExecution(id, comment) {
+  return request.post(`/agent-executions/${encodeURIComponent(id)}/cancel`, { comment })
+}
