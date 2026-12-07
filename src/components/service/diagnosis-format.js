@@ -81,3 +81,10 @@ export const EXECUTION_ACTIONS = {
   ROLLBACK: { label: '回退版本', type: 'danger' },
   REDEPLOY: { label: '重新部署', type: 'warning' },
 }
+
+/** 部署方式映射；容器 / 云部署为预留，当前仅接入本机部署。 */
+export const EXECUTION_DEPLOY_MODES = {
+  LOCAL: { label: '本机部署', type: 'success' },
+  CONTAINER: { label: '容器化部署（预留）', type: 'info' },
+  CLOUD: { label: '云服务器部署（预留）', type: 'info' },
+}

@@ -43,10 +43,36 @@
         <el-button type="primary" :loading="reviewing === item.id + ':approve'" @click="review(item, true)">通过</el-button>
       </div>
       <div v-if="item.status === 'APPROVED' && EXECUTABLE_ACTIONS.includes(item.actionType) && canOperate" class="review-actions">
-        <el-button type="primary" plain :loading="preparing === item.id" @click="enterExecution(item)">生成执行记录</el-button>
+        <el-button type="primary" plain :loading="preparing === item.id" @click="openDeployModal(item)">生成执行记录</el-button>
       </div>
       <p v-if="item.status === 'PENDING' && !canReview" class="muted">当前账号没有建议审核权限。</p>
     </section>
+
+    <el-dialog v-model="deployModal.visible" title="选择部署方式" width="440px">
+      <div v-if="deployModal.item" class="deploy-modal">
+        <p class="muted deploy-tip">
+          生成后先做只读预检（dry-run）；重新部署需在执行详情页上传修复 jar，回退会自动匹配最近成功备份。
+        </p>
+        <div class="mode-list">
+          <button type="button" class="mode-option" :class="{ active: deployModal.mode === 'LOCAL' }" @click="deployModal.mode = 'LOCAL'">
+            <span class="mode-name">本机部署</span>
+            <span class="mode-desc">主机 jar 进程替换，当前已接入</span>
+          </button>
+          <button type="button" class="mode-option disabled" disabled>
+            <span class="mode-name">容器化部署 <el-tag size="small" type="info">预留</el-tag></span>
+            <span class="mode-desc">镜像构建与容器编排，后续版本接入</span>
+          </button>
+          <button type="button" class="mode-option disabled" disabled>
+            <span class="mode-name">云服务器部署 <el-tag size="small" type="info">预留</el-tag></span>
+            <span class="mode-desc">云平台选择与认证配置，后续版本接入</span>
+          </button>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="deployModal.visible = false">取消</el-button>
+        <el-button type="primary" :loading="preparing === deployModal.item?.id" @click="confirmPrepare">生成执行记录</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -123,16 +149,28 @@ async function review(item, approve) {
 
 onMounted(load)
 
+const deployModal = ref({ visible: false, mode: 'LOCAL', item: null })
+
 /**
- * 由已通过建议生成受控执行记录并跳转详情。
+ * 打开部署方式选择弹窗，默认本机部署。
  * @param {object} item 当前建议
+ */
+function openDeployModal(item) {
+  deployModal.value = { visible: true, mode: 'LOCAL', item }
+}
+
+/**
+ * 按选定部署方式生成受控执行记录（待预览）并跳转详情。
  * @returns {Promise<void>} 跳转完成
  */
-async function enterExecution(item) {
+async function confirmPrepare() {
+  const item = deployModal.value.item
+  if (!item) return
   preparing.value = item.id
   try {
-    const execution = await prepareExecution(item.id)
-    ElMessage.success('已生成执行 dry-run 预览')
+    const execution = await prepareExecution(item.id, deployModal.value.mode)
+    ElMessage.success('已生成执行记录，待生成 dry-run 预览')
+    deployModal.value.visible = false
     if (execution?.id) router.push(`/admin/executions/${execution.id}`)
   } catch (failure) {
     ElMessage.error(failure.message || '生成执行记录失败，请刷新后重试')
@@ -164,4 +202,12 @@ h2{margin:0 0 6px;font-size:18px}.muted{color:var(--text-muted,#94a3b8);font-siz
 .comment{margin:10px 0 0}
 .review-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .review-actions .el-input{flex:1;min-width:200px}
+.deploy-modal .deploy-tip{margin:0 0 14px;line-height:1.7}
+.mode-list{display:flex;flex-direction:column;gap:10px}
+.mode-option{border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:12px 14px;text-align:left;cursor:pointer;background:var(--card-bg,#fff);display:flex;flex-direction:column;gap:4px}
+.mode-option:hover:not(.disabled){border-color:var(--primary,#2563eb)}
+.mode-option.active{border-color:var(--primary,#2563eb);box-shadow:0 0 0 1px var(--primary,#2563eb) inset}
+.mode-option.disabled{opacity:.55;cursor:not-allowed}
+.mode-name{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.mode-desc{font-size:12px;color:var(--text-muted,#94a3b8)}
 </style>

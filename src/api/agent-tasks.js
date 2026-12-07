@@ -84,12 +84,39 @@ export async function getExecution(id) {
 }
 
 /**
- * 由审核通过的建议生成执行 dry-run 预览。
+ * 由审核通过的建议生成执行记录（待预览状态），可选择部署方式。
  * @param {string} recommendationId 来源建议标识
+ * @param {string} [deployMode] 部署方式：LOCAL（默认）、CONTAINER / CLOUD（预留）
  * @returns {Promise<object>} 执行详情
  */
-export async function prepareExecution(recommendationId) {
-  return request.post(`/agent-executions/from-recommendation/${encodeURIComponent(recommendationId)}`)
+export async function prepareExecution(recommendationId, deployMode) {
+  return request.post(`/agent-executions/from-recommendation/${encodeURIComponent(recommendationId)}`,
+    deployMode ? { deployMode } : null)
+}
+
+/**
+ * 生成 dry-run 只读预检预览；REDEPLOY 需先上传产物。
+ * @param {string} id 执行记录标识
+ * @returns {Promise<object>} 更新后的执行详情
+ */
+export async function dryRunExecution(id) {
+  return request.post(`/agent-executions/${encodeURIComponent(id)}/dry-run`)
+}
+
+/**
+ * 上传部署产物（.jar），落盘制品目录并登记 SHA-256。
+ * @param {string} id 执行记录标识
+ * @param {File} file 上传的 jar 文件
+ * @param {string} [note] 版本说明
+ * @returns {Promise<object>} 更新后的执行详情
+ */
+export async function uploadExecutionArtifact(id, file, note) {
+  const form = new FormData()
+  form.append('file', file)
+  if (note) form.append('note', note)
+  return request.post(`/agent-executions/${encodeURIComponent(id)}/artifact`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
 }
 
 /**
@@ -103,7 +130,7 @@ export async function approveExecution(id, comment) {
 }
 
 /**
- * 触发受控执行；占位适配器不产生真实变更。
+ * 触发受控执行；本机适配器执行停进程 → 备份 → 替换 → 拉起 → 健康对账。
  * @param {string} id 执行记录标识
  * @returns {Promise<object>} 更新后的执行详情
  */
