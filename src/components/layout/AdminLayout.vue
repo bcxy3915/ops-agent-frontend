@@ -165,6 +165,7 @@ const navGroups = computed(() => {
       key: 'system',
       label: '系统设置',
       items: [
+        { path: '/admin/recommendations', label: '建议审核', icon: DocumentChecked, visible: can('recommendation:review') },
         { path: '/admin/channels', label: '通知渠道', icon: ChatDotRound, visible: can('notification:manage') },
         { path: '/admin/audit', label: '审计日志', icon: Document, visible: can('audit:read') },
       ],

@@ -48,11 +48,11 @@
       <!-- 服务卡片列表 -->
       <div v-else class="service-grid">
         <ServiceCard v-for="svc in services" :key="svc.id" :service="svc" @edit="handleEdit" @delete="handleDelete"
-          @check="handleCheck" @diagnose="openDiagnosis" />
+          @check="handleCheck" @diagnose="openDiagnosis" @troubleshoot="openTroubleshoot" />
       </div>
     </div>
 
-    <ServiceDiagnosisDrawer v-model="diagnosisVisible" :service="diagnosisService" />
+    <ServiceDiagnosisDrawer v-model="diagnosisVisible" :service="diagnosisService" :initial-mode="diagnosisMode" />
 
     <!-- 注册/编辑弹窗 -->
     <ServiceFormDialog v-model="dialogVisible" :service="editingService" @success="handleFormSuccess" />
@@ -130,6 +130,7 @@ const authStore = useAuthStore()
 
 const diagnosisVisible = ref(false)
 const diagnosisService = ref(null)
+const diagnosisMode = ref('diagnosis')
 
 /**
  * 打开独立诊断面板，不修改服务注册、检查和维护窗口状态。
@@ -138,6 +139,18 @@ const diagnosisService = ref(null)
  */
 function openDiagnosis(service) {
   diagnosisService.value = { ...service }
+  diagnosisMode.value = 'diagnosis'
+  diagnosisVisible.value = true
+}
+
+/**
+ * 打开多 Agent 排障面板，与自主诊断共用抽屉但初始模式不同。
+ * @param {object} service 当前卡片的已登记服务
+ * @returns {void} 无返回值
+ */
+function openTroubleshoot(service) {
+  diagnosisService.value = { ...service }
+  diagnosisMode.value = 'troubleshoot'
   diagnosisVisible.value = true
 }
 

@@ -1,43 +1,48 @@
 <template>
   <el-drawer :model-value="modelValue" title="自主诊断" size="min(850px, 100vw)" class="service-diagnosis-drawer"
     :close-on-click-modal="!running" :close-on-press-escape="!running" :show-close="!running" :before-close="beforeClose" @update:model-value="updateVisible">
-    <template #header><div class="drawer-title"><strong>自主诊断</strong><el-tag size="small">只读</el-tag></div></template>
+    <template #header><div class="drawer-title"><strong>{{ mode === 'troubleshoot' ? '多 Agent 排障' : '自主诊断' }}</strong><el-tag size="small">只读</el-tag></div></template>
     <div v-if="service" ref="bodyElement" class="diagnosis-body">
       <div class="service-heading"><el-icon><Monitor /></el-icon><div><strong>{{ service.name }}</strong> <el-tag size="small">{{ service.env || '未设置环境' }}</el-tag><p>{{ service.owner || '未设置负责人' }}</p></div></div>
       <template v-if="phase === 'ready'">
         <h3>诊断范围</h3>
         <section class="scope-grid">
           <div><label>目标服务</label>{{ service.name }} · 仅此服务</div>
-          <div><label>执行方式</label>按观测反馈选择只读工具</div>
+          <div><label>执行方式</label>{{ mode === 'troubleshoot' ? '多专家并行取证 + 根因综合' : '按观测反馈选择只读工具' }}</div>
           <div><label>初始检查</label>健康、CPU、连接池指标</div>
-          <div><label>补充取证</label>按需查询指标时间窗、绑定日志及业务探针</div>
+          <div><label>补充取证</label>{{ mode === 'troubleshoot' ? 'SQL 分析、系统日志、指标窗口、业务探针并行' : '按需查询指标时间窗、绑定日志及业务探针' }}</div>
         </section>
-        <el-alert title="本次只读取证并生成报告，不会重启、部署或修改服务。未绑定的数据源将作为证据缺口说明。" type="info" :closable="false" />
+        <el-alert :title="mode === 'troubleshoot'
+          ? '多个专家并行只读取证后综合根因并给出建议；建议需人工审核，本功能不会重启、部署或修改服务。'
+          : '本次只读取证并生成报告，不会重启、部署或修改服务。未绑定的数据源将作为证据缺口说明。'" type="info" :closable="false" />
         <h3>执行说明</h3>
-        <p class="muted">正常检查可直接结束；发现异常后进行多步取证。诊断可能需要数分钟，完整步骤将在完成后展示。</p>
+        <p class="muted">{{ mode === 'troubleshoot'
+          ? 'SQL、日志、指标、探针专家并行取证，随后根因综合专家输出定位与建议。'
+          : '正常检查可直接结束；发现异常后进行多步取证。' }}诊断可能需要数分钟，完整步骤将在完成后展示。</p>
       </template>
       <div v-else-if="running" class="waiting" role="status" aria-live="polite">
-        <el-icon class="is-loading"><Loading /></el-icon><h3>正在诊断 {{ service.name }}</h3>
-        <p>正在检查服务，并按观测结果补充取证。</p><p class="muted">请保持当前页面打开。当前版本暂不支持中途停止；关闭浏览器也不代表后台任务已取消。</p>
+        <el-icon class="is-loading"><Loading /></el-icon><h3>{{ runningTitle }} {{ service.name }}</h3>
+        <p>{{ mode === 'troubleshoot' ? '多个专家正在并行取证。' : '正在检查服务，并按观测结果补充取证。' }}</p><p class="muted">请保持当前页面打开。当前版本暂不支持中途停止；关闭浏览器也不代表后台任务已取消。</p>
       </div>
       <template v-else-if="phase === 'error'">
         <el-alert :title="uncertain ? '暂未获取到诊断结果' : '诊断请求未完成'" :description="errorText" type="warning" :closable="false" />
         <p v-if="uncertain" class="muted">连接中断或请求失败不代表后台已经停止。请先核对最近任务，再决定是否重新发起。</p>
         <p v-if="uncertain && !canRead" class="muted">当前账号没有任务查询权限，请联系有权限的运维人员核对。</p>
       </template>
-      <ServiceDiagnosisReport v-if="phase === 'result' && task" :key="task.id" :task="task" />
+      <TroubleshootReportView v-if="phase === 'result' && task && isTroubleshoot" :key="task.id" :task="task" />
+      <ServiceDiagnosisReport v-else-if="phase === 'result' && task" :key="task.id" :task="task" />
       <div v-if="needsConfirmation && !running" class="confirmation">
         <el-alert title="该服务有一次结果待确认的诊断，请勿直接重复发起。" type="warning" :closable="false" />
         <el-checkbox v-model="confirmed">我已核实上一任务已结束，允许重新发起</el-checkbox>
       </div>
       <section v-if="canRead && !running" class="history-section">
         <div class="history-heading"><h3>最近任务</h3><el-button link type="primary" :loading="historyLoading" @click="loadHistory">刷新任务</el-button></div>
-        <p class="muted history-note">展示该服务最近 20 条任务，包含规则巡检和自主诊断。</p>
+        <p class="muted history-note">展示该服务最近 20 条任务，包含规则巡检、自主诊断与排障任务。</p>
         <p v-if="historyError" class="history-error">{{ historyError }}</p>
         <div v-else-if="historyLoading && !history.length" class="history-empty">正在加载任务…</div>
         <div v-else-if="!history.length" class="history-empty">暂无任务记录</div>
         <button v-for="item in history" :key="item.id" type="button" class="history-row" :disabled="detailLoading" @click="viewTask(item.id)">
-          <span>{{ taskTime(item.createdAt) }}<small>{{ item.requestedBy || '—' }} · {{ item.id }}</small></span>
+          <span>{{ taskTime(item.createdAt) }}<small>{{ item.requestedBy || '—' }} · {{ taskTypeName(item.taskType) }} · {{ item.id }}</small></span>
           <el-tag :type="(TASK_STATES[item.status] || {}).type || 'info'">{{ TASK_STATES[item.status]?.label || item.status || '未知状态' }}</el-tag>
         </button>
         <p v-if="detailError" class="history-error">{{ detailError }}</p>
@@ -45,9 +50,11 @@
     </div>
     <template #footer><div class="drawer-footer"><span>{{ running ? '请等待诊断结果' : '仅作用于当前目标服务' }}</span><div>
       <el-button :disabled="running" @click="updateVisible(false)">关闭</el-button>
-      <el-button v-if="canTrigger && phase === 'ready'" type="primary" :disabled="needsConfirmation && !confirmed" @click="start">开始诊断</el-button>
-      <el-button v-else-if="canTrigger && !running" :disabled="task?.status === 'RUNNING' || (needsConfirmation && !confirmed)" type="primary" @click="prepare">返回发起页</el-button>
-      <el-button v-if="running" type="primary" loading disabled>诊断中…</el-button>
+      <el-button v-if="canTrigger && phase === 'ready' && mode === 'diagnosis'" type="primary" :disabled="needsConfirmation && !confirmed" @click="start('diagnosis')">开始诊断</el-button>
+      <el-button v-if="canTrigger && phase === 'ready' && mode === 'troubleshoot'" type="primary" :disabled="needsConfirmation && !confirmed" @click="start('troubleshoot')">开始排障</el-button>
+      <el-button v-if="canTrigger && !running && mode === 'diagnosis'" :disabled="task?.status === 'RUNNING' || (needsConfirmation && !confirmed)" type="primary" @click="prepare">返回发起页</el-button>
+      <el-button v-else-if="canTrigger && !running && mode === 'troubleshoot'" :disabled="task?.status === 'RUNNING' || (needsConfirmation && !confirmed)" type="primary" @click="prepare">返回发起页</el-button>
+      <el-button v-if="running" type="primary" loading disabled>{{ running ? (mode === 'troubleshoot' ? '排障中…' : '诊断中…') : '' }}</el-button>
     </div></div></template>
   </el-drawer>
 </template>
@@ -56,17 +63,21 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Loading, Monitor } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { diagnoseService, getAgentTask, listServiceTasks } from '@/api/agent-tasks'
+import { diagnoseService, troubleshootService, getAgentTask, listServiceTasks } from '@/api/agent-tasks'
 import ServiceDiagnosisReport from './ServiceDiagnosisReport.vue'
-import { TASK_STATES, taskTime } from './diagnosis-format'
-const props = defineProps({ modelValue: Boolean, service: { type: Object, default: null } })
+import TroubleshootReportView from './TroubleshootReportView.vue'
+import { TASK_STATES, TASK_TYPES, taskTime } from './diagnosis-format'
+const props = defineProps({ modelValue: Boolean, service: { type: Object, default: null }, initialMode: { type: String, default: 'diagnosis' } })
 const emit = defineEmits(['update:modelValue'])
 const auth = useAuthStore()
 const canTrigger = computed(() => auth.hasPermission('service:read') && auth.hasPermission('diagnosis:trigger'))
 const canRead = computed(() => auth.hasPermission('service:read') && auth.hasPermission('diagnosis:read'))
+const mode = ref('diagnosis')
 const bodyElement = ref(null)
 const phase = ref('ready')
 const running = computed(() => phase.value === 'running')
+const runningTitle = computed(() => mode.value === 'troubleshoot' ? '正在排障' : '正在诊断')
+const isTroubleshoot = computed(() => task.value?.taskType === 'TROUBLESHOOT' || mode.value === 'troubleshoot' && phase.value === 'result')
 const task = ref(null)
 const history = ref([])
 const historyLoading = ref(false)
@@ -83,12 +94,20 @@ let historyVersion = 0
 let detailVersion = 0
 
 /**
+ * 翻译任务类型标签。
+ * @param {string} type 任务类型
+ * @returns {string} 展示名
+ */
+function taskTypeName(type) { return TASK_TYPES[type] || type || '任务' }
+
+/**
  * 清理本次抽屉状态，使旧请求无法写入新的服务或身份。
  * 无入参。
  * @returns {void} 无返回值
  */
 function reset() {
   generation++; historyVersion++; detailVersion++
+  mode.value = props.initialMode === 'troubleshoot' ? 'troubleshoot' : 'diagnosis'
   phase.value = 'ready'; task.value = null; history.value = []
   historyLoading.value = false; detailLoading.value = false
   historyError.value = ''; detailError.value = ''; errorText.value = ''; uncertain.value = false; confirmed.value = false
@@ -136,19 +155,22 @@ function beforeClose(done) { if (!running.value) done() }
 function prepare() { if (!running.value) { detailVersion++; detailLoading.value = false; task.value = null; phase.value = 'ready'; scrollTop() } }
 
 /**
- * 发起一次真实诊断，不自动重试创建请求。
- * 无入参。
+ * 发起一次诊断或排障，不自动重试创建请求。
+ * @param {string} kind 'diagnosis' 或 'troubleshoot'
  * @returns {Promise<void>} 请求处理完成
  */
-async function start() {
+async function start(kind) {
   if (!canTrigger.value || running.value || !props.service?.id || (needsConfirmation.value && !confirmed.value)) return
   const version = generation, serviceId = props.service.id
+  mode.value = kind === 'troubleshoot' ? 'troubleshoot' : 'diagnosis'
   detailVersion++; detailLoading.value = false
   phase.value = 'running'; task.value = null; errorText.value = ''; confirmed.value = false
   scrollTop()
   pendingServices.value.add(serviceId)
   try {
-    const result = await diagnoseService(serviceId)
+    const result = kind === 'troubleshoot'
+      ? await troubleshootService(serviceId)
+      : await diagnoseService(serviceId)
     if (version !== generation) return
     if (!result?.id || result.serviceId !== serviceId) throw new Error('诊断响应与当前服务不匹配，请核对任务状态')
     task.value = result; phase.value = 'result'; scrollTop()
@@ -197,7 +219,9 @@ async function viewTask(taskId) {
     const result = await getAgentTask(taskId)
     if (version !== generation || requestVersion !== detailVersion) return
     if (!result?.id || result.serviceId !== serviceId) throw new Error('任务不属于当前服务')
-    task.value = result; phase.value = 'result'
+    task.value = result
+    mode.value = result.taskType === 'TROUBLESHOOT' ? 'troubleshoot' : 'diagnosis'
+    phase.value = 'result'
   } catch (error) {
     if (version === generation && requestVersion === detailVersion) detailError.value = `报告加载失败：${error.message || '请稍后重试'}`
   } finally {

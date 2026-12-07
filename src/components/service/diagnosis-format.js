@@ -9,9 +9,37 @@ export const OUTCOMES = {
   ABNORMAL: { label: '发现异常', type: 'warning' },
   INSUFFICIENT_EVIDENCE: { label: '证据不足', type: 'warning' },
 }
+export const TASK_TYPES = {
+  INSPECTION: '规则巡检',
+  DIAGNOSIS: '自主诊断',
+  TROUBLESHOOT: '多 Agent 排障',
+}
+export const AGENT_NAMES = {
+  SQL_ANALYST: 'SQL 分析专家', LOG_ANALYST: '系统日志专家',
+  METRIC_ANALYST: '指标分析专家', PROBE_ANALYST: '业务探针专家', ORCHESTRATOR: '编排器',
+}
+export const LOCATION_TYPES = {
+  SQL: 'SQL 语句', LOG: '系统日志', METRIC: '指标', PROBE: '业务探针', RESOURCE: '资源', UNKNOWN: '未定位',
+}
+export const CONFIDENCES = {
+  HIGH: { label: '高置信度', type: 'success' },
+  MEDIUM: { label: '中置信度', type: 'warning' },
+  LOW: { label: '低置信度', type: 'warning' },
+  INSUFFICIENT: { label: '证据不足', type: 'danger' },
+}
+export const RECOMMENDATIONS = {
+  NONE: { label: '无需动作', type: 'info' },
+  MANUAL_INVESTIGATE: { label: '需人工排查', type: 'warning' },
+  ROLLBACK: { label: '建议回退版本', type: 'danger' },
+  REDEPLOY: { label: '建议重新部署', type: 'warning' },
+  SCALE_UP: { label: '建议扩容', type: 'warning' },
+  CONFIG_FIX: { label: '建议修复配置', type: 'warning' },
+  SQL_OPTIMIZE: { label: '建议优化 SQL', type: 'warning' },
+}
 export const ACTION_NAMES = {
   INSPECT_SERVICE: '初始服务巡检', METRIC_WINDOW: '查询指标时间窗',
   LOGS: '读取绑定日志', BUSINESS_PROBE: '执行只读业务探针',
+  SQL_ANALYZE: '分析 SQL 日志',
 }
 export const STOP_REASONS = {
   NO_ANOMALY: '未发现规则异常', AGENT_FINISHED: '诊断结束',

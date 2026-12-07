@@ -95,6 +95,12 @@ const routes = [
         meta: { title: "通知渠道", requiresAuth: true, permission: "notification:manage" },
       },
       {
+        path: "recommendations",
+        name: "AgentRecommendations",
+        component: () => import("@/views/admin/recommendations/RecommendationReview.vue"),
+        meta: { title: "建议审核", requiresAuth: true, permission: "recommendation:review" },
+      },
+      {
         path: "audit",
         name: "AuditLog",
         component: () => import("@/views/AuditLog.vue"),

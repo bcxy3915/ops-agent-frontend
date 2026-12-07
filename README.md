@@ -1,184 +1,195 @@
 # Ops Agent Frontend
 
-面向运维场景的 Vue 3 前端，提供 AI 对话、服务与指标、告警诊断、知识库、通知及权限管理。后续围绕“诊断 → 计划 → 授权 → 执行 → 验证”建设可追踪的自动运维交互。
+> 运维智能体前端：基于 Vue 3 + Vite + Element Plus 的对话工作台、服务指标、告警诊断、知识治理、通知渠道与 RBAC 管理后台。
+>
+> 前端只展示后端已授权的数据与操作；权限、数据范围、变更校验和最终可用性以后端服务端判定为准。
 
-## 分支定位与开发依据
+## 目录
 
-当前分支为 `feature/agent-workflow`，用于后续 Agent 工作流和自动运维功能开发。前端通过业务 API 对接后端，不绑定 Spring AI 或 LangChain4j 类型；后端框架迁移初期优先保持现有接口兼容。
+- [主要功能](#主要功能)
+- [技术栈](#技术栈)
+- [架构与链路文档](#架构与链路文档)
+- [页面与权限](#页面与权限)
+- [本地运行](#本地运行)
+- [项目结构](#项目结构)
+- [测试与验证](#测试与验证)
+- [当前边界与路线](#当前边界与路线)
 
-后续功能依据后端《运维智能体后端开发周计划 v4》（2026-11-03）及 v4 架构分析梳理。原计划位于同级后端项目：
+## 主要功能
 
-- `ops-ai-agent/docs/design/future/运维智能体后端开发周计划-v4-20261103.md`
-- `ops-ai-agent/docs/design/future/v4/future-自动运维架构与LangChain4j迁移评估-v4-20261103.md`
+### 对话与知识
 
-下文 W1–W30 是原计划的**后端相对周次与依赖顺序**，不是前端工期承诺。原计划未包含完整前端实现；新增页面需随接口契约另行排期。
+- 对话工作台：SSE 答案流、Markdown 渲染、知识引用、历史会话与追问上下文。
+- 知识库：文档上传/在线创建、版本详情、分块预览、检索测试、命中与质量统计。
+- 审核工作台：文档提交、部门/企业审核、案例确认与修订。
 
-## 已有功能
+### 运维与告警
 
-以下按当前页面、组件和接口实现盘点，不代表所有分支均已完成端到端验收。
+- 服务管理：服务登记、健康状态、负责人与环境信息。
+- 指标监控：指标历史趋势与时间窗展示。
+- 告警中心：事件列表、详情、认领、确认、恢复、静默、批量操作、未读提醒与汇总。
+- 规则与值班：告警规则、升级策略、主/备值班成员。
+- 通知渠道：邮件/Webhook 渠道配置、测试发送与投递记录。
 
-| 功能域 | 当前实现 |
-| --- | --- |
-| 对话工作台 | SSE 答案流、Markdown、知识引用、停止生成、告警上下文带入与追问 |
-| 会话管理 | 历史列表、时间分组、重命名、删除、最近会话恢复 |
-| 服务与指标 | 服务注册与编辑、健康状态、指标查询及 ECharts 趋势图 |
-| 告警中心 | 列表、详情、认领、确认、静默、恢复、批量操作、未读提醒与统计 |
-| 告警诊断 | 结构化诊断、置信度、证据与建议、引用、快照、时间线、通知记录、失败展示与手动重试 |
-| 运维治理 | 维护窗口操作、告警规则与升级策略、主 / 备值班配置 |
-| 通知 | 邮件、飞书及通用 Webhook 渠道管理、测试发送与投递记录 |
-| 知识库 | 文档上传、在线沉淀、版本管理、审核工作台、案例确认与修正、检索测试 |
-| 异步入库 | 审核与索引状态分开展示、BUILDING 轮询、FAILED 重试、入库期间只读 |
-| 权限管理 | 登录、资料与权限加载、租户、部门、角色、用户、菜单 / 路由 / 按钮权限控制 |
-| 审计 | 操作日志查询 |
+### 权限与审计
 
-### 当前能力边界
-
-- 已有 `ReasoningBlock`、`ToolCallCard` 组件及对应消息字段，但当前 `askStream` 主要解析答案和 `citations`，尚未接入完整的规划、工具执行、专家协作事件流；不能据此宣称已实现 Agent 执行过程可视化。
-- “停止生成”用于终止当前聊天流，不等于取消服务端持久化任务，更不代表已撤销外部部署或回滚。
-- 知识文档版本回滚与服务部署回滚是不同功能；当前尚无部署 / 回滚执行工作台。
-- 维护、静默、升级和值班路由已有操作入口；仍需逐条完成页面联调与异常场景验证，不能只因存在页面就标记闭环通过。
-- 自主规划、并行专家诊断、运维任务、计划审批、自动部署 / 回滚与巡检工作台属于待开发能力。
-
-## 后续必须开发的功能
-
-以下能力是完成原计划中自动运维闭环的必要前端配套；按后端能力可用顺序推进，首个 PoC 不需要一次实现全部页面。
-
-| 阶段与后端依赖 | 必需前端能力 | 页面验收重点 |
-| --- | --- | --- |
-| 初步迁移 W1–W6；完整迁移 W9–W11 | 保持现有聊天、引用、记忆恢复、诊断、知识入库与权限交互兼容；区分失败、取消和完成 | 更换后端实现后，旧会话、告警诊断、引用及异步索引仍可用，无需让用户选择 AI 框架 |
-| 多步规划 PoC W7–W8 | 复用聊天页提交条件式健康诊断；展示可核验的观察结果与停止原因；根据后端可用契约接入工具 trace | DOWN 才继续查指定指标；UP 停止；不可达 / 未知不能显示为健康或冒充 DOWN；证据缺失如实提示 |
-| 工具与 MCP W12–W14 | 服务环境及资源绑定配置入口、可用只读工具 / MCP 连接状态与错误展示 | 目标来自后端授权资源；区分绑定缺失、无权限、断连和超时；不让用户或模型填写任意目标地址或凭据 |
-| 任务与异步诊断 W15–W16 | 运维任务列表与详情、阶段状态、步骤时间线、告警关联入口、重连及刷新恢复 | 页面关闭后任务仍可查询；按 eventId / sequence 去重补事件；聊天连接状态与任务状态分开 |
-| 多 Agent 取证 W17–W19 | 指标、日志、拓扑 / 发布、知识专家的并行步骤与证据面板，汇总诊断、缺项和冲突展示 | 展示来源、观察时间、资源与失败原因；部分失败不显示为全成功，不把无数据显示成正常 |
-| Runbook 与计划 W20 | 版本化 Runbook 及 ActionPlan 查看 / 配置入口，目标环境、步骤、参数、预检、风险和验证条件 | 用户可在执行前审阅具体计划；显示计划版本与关联证据；不把聊天建议直接当执行指令 |
-| 策略与审批 W21 | 策略 / 预授权范围管理、审批待办与详情、批准 / 拒绝、过期和计划变更提示 | 审批绑定准确计划及资源；修改计划后重新审批；重复点击、过期或权限撤销不能继续执行 |
-| 工作流与执行 W22–W24 | dry-run、执行进度、外部发布任务链接、部署 / 暂停 / 回滚结果、停止请求与人工接管 | 分清排队、执行中、取消请求、已取消、结果未知和等待人工；写操作超时不能提供盲目重试 |
-| 验证与补偿 W25 | 发布前后版本、探针 / 错误率 / 延迟、观察窗口、验证结论、有限补偿及接管提示 | “命令成功”与“业务恢复”分开展示；验证未通过不能显示整体成功；补偿失败可交接人工 |
-| 巡检与容量建议 W26 | 巡检计划与检查项、执行记录、下次运行时间、报告与容量建议 | 区分正常 / 异常 / 未知；建议附证据；容量建议不等于自动扩缩容已授权 |
-| 完整关联与演练 W27–W28 | 告警 → 快照 → 诊断任务 → 计划 → 审批 → 执行 → 验证 → 审计的跳转链路 | 刷新、断流、重复事件、审批过期、外部状态未知时仍能定位当前阶段与卡点 |
-| 受限试点 W29–W30 | 自动化范围、预授权撤销、停用自动执行入口与效果统计 | 展示人工接管、闭环成功率、耗时及成本；控制操作以服务端授权和结果为准 |
-
-上述管理功能可按角色复用现有服务、告警、审计和 RBAC 页面，不要求为每项新建独立控制台。任务状态、审批有效性、资源权限和执行结果由后端判定，前端只负责展示与发起授权操作。
-
-### 首个验证功能：条件式多步健康诊断
-
-对应后端 W7–W8，先验证模型根据真实反馈选择下一步的能力，暂不引入生产写操作、完整任务中心或多 Agent 大屏。
-
-测试请求：
-
-> 检查 todo-service 是否健康；如果服务明确返回 DOWN，再查 system.cpu.usage 并说明观测结果。不要执行任何变更。
-
-在后端测试环境提供可控健康和指标结果后，按以下步骤逐项验证：
-
-1. 打开聊天页、新建会话，选择或明确指定已授权的测试服务，发送上述请求。
-2. 设健康结果为 UP：确认只查询健康后结束，不查询 CPU；回答说明服务健康观察结果。
-3. 设健康结果为 DOWN：确认先查询健康，再查询 `system.cpu.usage`；展示真实数值、来源及观察时间，不把 CPU 高直接认定为根因。
-4. 设结果为 UNREACHABLE、UNKNOWN、未注册或工具超时：确认停止补查，页面说明无法判断及具体卡点，不显示“服务正常”。
-5. 在进行中停止生成、模拟网络中断：确认页面退出加载态，并说明诊断是否完成；除非后端确认取消，不宣称服务端任务已终止。
-6. 验证无权限服务被拒绝、上下文未串到其他会话，引用仍可查看；全程不出现部署、重启或回滚执行入口。
-7. 用同类请求进行 10 次模型试跑，结合后端 trace 核对至少 9 次分支正确、0 次写工具调用；确定性分支和失败场景另外逐项验证。
-
-**证据要求：** 当前答案文本不能证明工具调用顺序。初期可以结合后端已提供的 trace 验证；面向用户的步骤展示需后端提供结构化 trace 查询或明确约定的事件扩展。不能在前端编造“已查询健康 / 已执行工具”的进度。
-
-### 接口与状态契约先行
-
-- 保留当前 `POST /api/ops/ask/stream` 请求体 `{ question, sessionId }` 与 Bearer 鉴权，兼容答案、`citations` 和 `[DONE]`；不依赖引用必须先于答案到达。
-- 规划、工具、专家和任务事件是待设计扩展，不能直接把未知事件当答案追加。联调前明确事件类型、版本、错误、完成和取消语义。
-- 持久化任务需明确 runId、stepId、eventId / sequence、状态、时间与证据关联；刷新后从后端恢复，不能只保存在聊天消息或 Pinia 中。
-- 审批与执行契约需覆盖 planVersion / planHash、资源范围、有效期、审批结果和服务端可用操作；按钮禁用不能替代后端校验。
-- 展示的是计划摘要、操作步骤和证据，不要求暴露模型内部思维链。日志和工具结果需脱敏、限长，凭据不进入浏览器。
-
-### 暂不作为前端首版前置条件
-
-ES 向量库、全量 MCP Server、多云适配、任意 Shell、复杂 Agent 拓扑大屏、桌面打包和生产数据库 DDL 自动回滚，均不是首个只读 PoC 或首个受控自动运维闭环的前置条件。多 Agent 专家展示待 W17–W19 能力可用后再做，先保留简单问答快速路径。
+- 登录态、用户资料、角色与权限点加载。
+- 租户、部门、用户、角色权限管理页面。
+- 操作审计日志查询。
+- 路由守卫按权限码和平台管理员限制控制页面访问；按钮显示作为体验优化，不替代后端鉴权。
 
 ## 技术栈
 
-版本范围以 `package.json` 为准，实际安装版本由 `package-lock.json` 锁定。
+版本以 `package.json` 为准，实际安装版本由 lock 文件锁定。
 
-| 分类 | 依赖 |
+| 分类 | 技术 / 版本范围 |
 | --- | --- |
-| 框架 | Vue `^3.5.42`，Composition API / script setup |
-| 构建 | Vite `^8.3.0` |
-| UI | Element Plus `^2.14.7`、Element Plus Icons |
-| 状态与路由 | Pinia `^4.0.3`、Vue Router `^4.6.4` |
-| 请求 | Axios `^1.20.0`；聊天使用 fetch + ReadableStream |
-| 图表与 Markdown | ECharts `^6.1.0`、markdown-it `^15.0.2` |
-| 测试 | Vitest `^5.0.3`、jsdom、Vue Test Utils |
-| 运行环境 | Node.js 22 LTS，使用符合依赖要求的最新补丁版本 |
+| 框架 | Vue 3.5（Composition API / `<script setup>`） |
+| 构建工具 | Vite 8 |
+| UI 组件 | Element Plus 2.14、Element Plus Icons |
+| 状态管理 | Pinia 4 |
+| 路由 | Vue Router 4 |
+| HTTP | Axios 1.20；聊天流式使用 Fetch + ReadableStream |
+| 图表 | ECharts 6 |
+| Markdown | markdown-it 15 |
+| 测试 | Vitest 5、jsdom、Vue Test Utils、@vitest/coverage-v8 |
+| 运行环境 | Node.js 22 LTS（符合依赖要求的最新补丁版本） |
+
+前端不直接依赖 Spring AI、LangChain4j 或后端 AI 类型；所有接口通过 REST/SSE 契约对接。
+
+## 架构与链路文档
+
+后端仓库 `ops-ai-agent` 中已整理当前源码口径的文档：
+
+| 文档 | 后端仓库路径 |
+| --- | --- |
+| 架构总览 | `docs/architecture/README.md` |
+| 架构图 HTML | `docs/architecture/backend-architecture.html` |
+| 功能链路索引 | `docs/flows/README.md` |
+| 对话 RAG/工具链路 | `docs/flows/chat-rag-tool-flow.html` |
+| 告警诊断闭环链路 | `docs/flows/alert-diagnosis-flow.html` |
+| 知识入库审核链路 | `docs/flows/knowledge-ingest-review-flow.html` |
+| RBAC 数据链路 | `docs/flows/rbac-tenant-dept-user-flow.html` |
+| 服务诊断任务链路 | `docs/flows/service-diagnosis-task-flow.html` |
+| 静态交互原型 | `docs/prototype/README.md` |
+| 现状与路线 | `docs/plan/README.md` |
+
+前端简化协作关系：
+
+```text
+浏览器 SPA
+  ├─ views / components      # 页面与交互组件
+  ├─ stores                  # 登录态、会话、告警等前端状态
+  ├─ router                  # 路由守卫与权限码校验
+  └─ api                     # Axios 封装、错误处理、SSE 解析
+        │  REST / SSE + Bearer JWT
+        ▼
+后端 Ops Agent Core（MySQL / Elasticsearch / Redis / 模型服务）
+```
+
+## 页面与权限
+
+| 路径 | 页面 | 路由限制 |
+| --- | --- | --- |
+| `/login` | 登录 | 未登录访问 |
+| `/chat`、`/chat/history` | 对话与历史 | 页面未强制登录；业务请求仍受后端鉴权约束 |
+| `/admin/home` | 管理后台首页 | 登录 |
+| `/admin/services` | 服务管理 | `service:read` |
+| `/admin/metrics` | 指标监控 | `service:read` |
+| `/admin/alerts` | 告警事件 | `alert:read` |
+| `/admin/alerts/:id` | 告警详情 | `alert:read` |
+| `/admin/alert-rules` | 告警规则 | `alert:manage` |
+| `/admin/oncall` | 值班管理 | `oncall:manage` |
+| `/admin/knowledge` | 知识库 | `knowledge:read` |
+| `/admin/review` | 审核工作台 | `knowledge:review` |
+| `/admin/channels` | 通知渠道 | `notification:manage` |
+| `/admin/audit` | 审计日志 | `audit:read` |
+| `/admin/users` | 用户管理 | `user:manage` |
+| `/admin/tenants` | 租户管理 | `tenant:manage` |
+| `/admin/depts` | 部门管理 | `dept:read` |
+| `/admin/roles` | 角色权限 | 仅平台管理员 |
+
+旧路径 `/services`、`/metrics`、`/knowledge`、`/audit`、`/users` 已重定向到 `/admin/*` 对应页面。
 
 ## 本地运行
 
-后端默认运行在 `http://localhost:18080`，需按后端 README 单独准备数据库、模型和本地配置。
+### 1. 前置条件
+
+- Node.js 22 LTS
+- 后端服务已按后端 README 启动在 `http://localhost:18080`
+- 已准备 MySQL、Elasticsearch、Redis 与模型配置
+
+### 2. 安装依赖并启动
 
 ```powershell
 npm ci
 npm run dev
 ```
 
-开发地址固定为 `http://localhost:8888`，启动时自动打开浏览器；端口被占用时会报错，不自动切换。`vite.config.js` 将 `/api` 代理至 `http://localhost:18080`；调整后端地址时修改对应代理配置。生产部署需另行配置 `/api` 反向代理及 SPA history 路由回退，开发代理不会随构建产物发布。
+开发服务器：`http://localhost:8888`。
+
+`vite.config.js` 将 `/api` 代理到 `http://localhost:18080`，并固定端口 `8888`；端口被占用时会明确报错，不会自动切换。修改后端地址时同步调整代理配置与后端 CORS 白名单。
+
+### 3. 常用命令
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run dev` | 开发服务器 |
+| `npm run dev` | 启动 Vite 开发服务器 |
 | `npm run build` | 生产构建，输出 `dist/` |
-| `npm run preview` | 本地预览构建产物 |
-| `npm run test` | 单次单元测试 |
-| `npm run test:watch` | 监听测试 |
-| `npm run test:coverage` | 覆盖率报告，输出 `coverage/` |
+| `npm run preview` | 本地预览生产构建产物 |
+| `npm test` | 单次运行 Vitest 单元测试 |
+| `npm run test:watch` | 监听模式运行测试 |
+| `npm run test:coverage` | 生成覆盖率报告，输出 `coverage/` |
 
-## 页面与权限
+### 4. 生产部署
 
-| 路径 | 功能 | 当前路由限制 |
-| --- | --- | --- |
-| `/chat`、`/chat/history` | 对话与历史 | 路由未设 requiresAuth；业务请求仍受后端鉴权约束，不承诺游客可用 |
-| `/admin/home` | 管理首页 | 登录 |
-| `/admin/services`、`/admin/metrics` | 服务与指标 | `service:read` |
-| `/admin/alerts`、`/admin/alerts/:id` | 告警与详情 | `alert:read` |
-| `/admin/alert-rules`、`/admin/oncall` | 规则与值班 | `alert:manage` / `oncall:manage` |
-| `/admin/knowledge`、`/admin/review` | 知识库与审核 | `knowledge:read` / `knowledge:review` |
-| `/admin/channels` | 通知渠道 | `notification:manage` |
-| `/admin/audit`、`/admin/users` | 审计与用户 | `audit:read` / `user:manage` |
-| `/admin/tenants`、`/admin/depts` | 租户与部门 | `tenant:manage` / `dept:read` |
-| `/admin/roles` | 角色权限 | 平台管理员 |
-
-后台业务路由同时要求登录；页面按钮另按具体操作权限显示。新增工作流页面需同步路由守卫、导航与操作权限，不只隐藏按钮。
+- 构建产物为静态文件，由 Nginx/CDN/网关托管。
+- 生产环境需配置 `/api` 反向代理到后端服务，并为 SPA history 路由配置回退到 `index.html`。
+- 环境相关后端地址不应硬编码到前端产物；通过部署期反向代理或网关统一处理。
+- 前端不保存后端密钥；JWT 按当前浏览器存储策略管理，敏感操作仍由后端二次校验。
 
 ## 项目结构
 
 ```text
 ops-agent-frontend/
-├── AGENT.MD                    # 项目协作约定
 ├── src/
-│   ├── api/                    # 业务接口、统一请求、SSE 解析
+│   ├── api/              # 业务接口封装、统一请求、错误处理、SSE 解析
 │   ├── components/
-│   │   ├── layout/             # 对话与管理布局、导航
-│   │   ├── chat/               # 消息、输入、工具卡片与推理摘要组件
-│   │   ├── common/             # 告警铃铛等公共组件
-│   │   └── service/、metrics/、auth/、user/
+│   │   ├── layout/        # 对话与管理布局、导航
+│   │   ├── chat/         # 消息、输入、工具/推理摘要等聊天组件
+│   │   ├── common/       # 公共组件
+│   │   └── service/ metrics/ auth/ user/
 │   ├── views/
-│   │   ├── Chat.vue、HistoryChat.vue
-│   │   ├── ServiceManage.vue、Metrics.vue、AuditLog.vue、UserManage.vue
-│   │   ├── admin/              # 首页、告警、规则、通知与值班
-│   │   ├── knowledge/          # 文档、案例、检索及审核工作台
-│   │   └── rbac/               # 租户、部门、角色
-│   ├── stores/                 # auth、chat、alert
-│   ├── router/                 # 路由与守卫
-│   ├── styles/、utils/         # 样式、会话分组与时间工具
-│   └── App.vue、main.js、style.css
-├── vite.config.js              # 代理、别名与 Vitest 配置
+│   │   ├── Chat.vue / HistoryChat.vue
+│   │   ├── ServiceManage.vue / Metrics.vue / AuditLog.vue / UserManage.vue
+│   │   ├── admin/         # 首页、告警、规则、通知、值班
+│   │   ├── knowledge/     # 文档、案例、检索、审核工作台
+│   │   └── rbac/          # 租户、部门、角色
+│   ├── stores/            # Pinia 状态：auth、chat、alert 等
+│   ├── router/           # 路由与守卫
+│   ├── styles/           # 全局样式
+│   ├── utils/            # 会话分组、时间与通用工具
+│   ├── App.vue
+│   └── main.js
+├── vite.config.js        # 别名、代理、测试与覆盖率配置
 ├── package.json
 └── package-lock.json
 ```
 
-任务中心、审批、执行和巡检等为规划功能，当前目录树不表示它们已实现。
+## 测试与验证
 
-## 验证与交付
+- 提交前至少运行 `npm test` 与 `npm run build`；通过数量、覆盖率和构建结果以实际运行输出为准。
+- 当前覆盖率配置主要采集 `src/utils` 与 `src/stores`，不代表页面交互或端到端链路已经覆盖。
+- 新功能应验证：正常流程、无权限、接口失败、超时、取消/关闭流、刷新恢复；涉及写操作时补充重复提交、状态过期和结果未知场景。
+- 页面链路验收应从入口走到最终结果，不能只验证组件渲染；后端返回空候选、部分失败、证据不足或结果未知时，前端必须如实展示，不能补成成功状态。
 
-- 代码变更执行 `npm run test` 与 `npm run build`；报告与通过情况以实际运行结果为准。
-- 当前覆盖率只采集 stores 与 utils，不代表页面交互或端到端链路覆盖。
-- 当前 CI 对 main push、目标为 main 的 PR 和手动触发生效，不自动验证本功能分支的每次 push。CI 执行测试与构建；覆盖率需显式运行 coverage 脚本生成。
-- 页面集成测试按单条业务链路从起点走到终点，每步检查结果；阻塞问题先修复并复测，其他问题记录后统一处理。
-- 新功能至少验证正常、无权限、失败、超时、取消和刷新恢复；涉及写操作时增加重复提交、审批失效和结果未知验证。
+## 当前边界与路线
 
-本项目暂未指定开源许可证。
+- 当前已有 Reasoning/ToolCall 类组件和消息字段，但完整的规划、工具执行、专家协作事件流仍以后端契约为准；不能仅凭组件宣称已实现 Agent 执行过程可视化。
+- “停止生成”只终止当前聊天流，不等于取消后端持久化任务，也不代表已撤销外部变更。
+- 当前尚无部署/回滚执行工作台、审批待办、任务中心、巡检计划编排或多 Agent 协作面板。
+- 后续配套开发依赖后端接口契约；路线优先级见后端仓库 `docs/plan/roadmap.md`。
+
+## 许可
+
+本项目暂未指定开源许可证；如后端仓库补充 LICENSE，以前后端仓库各自声明为准。
