@@ -147,3 +147,12 @@ export async function runExecution(id) {
 export async function cancelExecution(id, comment) {
   return request.post(`/agent-executions/${encodeURIComponent(id)}/cancel`, { comment })
 }
+
+/**
+ * 触发补偿：把失败的重新部署现场回退到变更前快照并补偿后对账，后台执行。
+ * @param {string} id 执行记录标识
+ * @returns {Promise<object>} 更新后的执行详情
+ */
+export async function compensateExecution(id) {
+  return request.post(`/agent-executions/${encodeURIComponent(id)}/compensate`)
+}

@@ -59,10 +59,10 @@ const loading = ref(false)
 const error = ref('')
 
 const TAB_STATUS = {
-  ACTIVE: ['EXECUTING', 'VERIFYING'],
+  ACTIVE: ['EXECUTING', 'VERIFYING', 'COMPENSATING'],
   PENDING: ['PENDING_DRYRUN', 'DRY_RUN_READY', 'APPROVED'],
   SUCCEEDED: ['SUCCEEDED'],
-  CLOSED: ['FAILED', 'COMPENSATING', 'COMPENSATED', 'CANCELED', 'UNKNOWN'],
+  CLOSED: ['FAILED', 'COMPENSATED', 'CANCELED', 'UNKNOWN'],
 }
 
 const filtered = computed(() => {

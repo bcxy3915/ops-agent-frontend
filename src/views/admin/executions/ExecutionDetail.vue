@@ -103,6 +103,11 @@
         <el-button v-if="detail.status === 'APPROVED'" type="primary" :loading="acting" @click="onExecute">
           触发执行
         </el-button>
+        <el-button v-if="detail.status === 'FAILED' && detail.actionType === 'REDEPLOY'" type="warning" plain :loading="acting" @click="onCompensate">
+          触发补偿
+        </el-button>
+        <el-button v-else-if="detail.status === 'COMPENSATING'" type="primary" disabled>补偿中…</el-button>
+        <el-button v-else-if="isActive(detail.status)" type="primary" disabled>执行中…</el-button>
         <el-button v-if="!isTerminal(detail.status)" type="danger" plain :loading="acting" @click="onCancel">
           取消记录
         </el-button>
@@ -112,10 +117,10 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getExecution, approveExecution, runExecution, cancelExecution, dryRunExecution, uploadExecutionArtifact } from '@/api/agent-tasks'
+import { getExecution, approveExecution, runExecution, cancelExecution, dryRunExecution, uploadExecutionArtifact, compensateExecution } from '@/api/agent-tasks'
 import { useAuthStore } from '@/stores/auth'
 import { EXECUTION_ACTIONS, EXECUTION_STATUS, EXECUTION_DEPLOY_MODES, taskTime } from '@/components/service/diagnosis-format'
 
@@ -130,6 +135,9 @@ const acting = ref(false)
 const error = ref('')
 
 const TERMINAL = ['SUCCEEDED', 'FAILED', 'COMPENSATED', 'CANCELED', 'UNKNOWN']
+const ACTIVE = ['EXECUTING', 'VERIFYING', 'COMPENSATING']
+const POLL_INTERVAL = 1500
+let pollTimer = null
 
 /**
  * 判断是否终态。
@@ -138,6 +146,29 @@ const TERMINAL = ['SUCCEEDED', 'FAILED', 'COMPENSATED', 'CANCELED', 'UNKNOWN']
  */
 function isTerminal(status) {
   return TERMINAL.includes(status)
+}
+
+/**
+ * 判断是否处于后台执行 / 验证中。
+ * @param {string} status 执行状态
+ * @returns {boolean} 进行中为 true
+ */
+function isActive(status) {
+  return ACTIVE.includes(status)
+}
+
+/** 停止轮询并清理定时器。 */
+function stopPolling() {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+/** 启动终态轮询；避免重复注册。 */
+function startPolling() {
+  if (pollTimer !== null) return
+  pollTimer = setInterval(() => { load() }, POLL_INTERVAL)
 }
 
 /**
@@ -152,14 +183,20 @@ function stepTagType(status) {
 }
 
 /**
- * 加载执行详情。
+ * 加载执行详情；终态停止轮询，进行中保持轮询。
  * @returns {Promise<void>} 加载完成
  */
 async function load() {
+  if (loading.value) return
   loading.value = true
   error.value = ''
   try {
     detail.value = await getExecution(route.params.id)
+    if (isTerminal(detail.value.status)) {
+      stopPolling()
+    } else if (isActive(detail.value.status)) {
+      startPolling()
+    }
   } catch (failure) {
     error.value = `执行详情加载失败：${failure.message || '请稍后刷新'}`
   } finally {
@@ -242,21 +279,52 @@ async function onApprove() {
 }
 
 /**
- * 触发受控执行。
+ * 触发受控执行：提交后台编排，随后轮询终态。
  * @returns {Promise<void>} 操作完成
  */
 async function onExecute() {
   try {
-    await ElMessageBox.confirm('确认触发受控变更？将执行停进程 → 备份 → 替换 → 拉起 → 健康对账。', '触发执行', {
+    await ElMessageBox.confirm('确认触发受控变更？将在后台执行停进程 → 备份 → 替换 → 拉起 → 健康对账。', '触发执行', {
       type: 'warning',
       confirmButtonText: '执行',
       cancelButtonText: '取消'
     })
     acting.value = true
     detail.value = await runExecution(detail.value.id)
-    ElMessage.success('执行编排已完成')
+    if (isActive(detail.value.status)) {
+      startPolling()
+      ElMessage.success('已提交后台执行，正在编排…')
+    } else {
+      ElMessage.success('执行编排已完成')
+    }
   } catch (failure) {
-    if (failure !== 'cancel') ElMessage.error(failure.message || '执行失败，请刷新后重试')
+    if (failure !== 'cancel') ElMessage.error(failure.message || '执行提交失败，请刷新后重试')
+  } finally {
+    acting.value = false
+  }
+}
+
+/**
+ * 触发补偿：把失败的重新部署现场回退到变更前快照，随后轮询补偿终态。
+ * @returns {Promise<void>} 操作完成
+ */
+async function onCompensate() {
+  try {
+    await ElMessageBox.confirm('确认触发补偿？将把现场回退到变更前最近快照，并做补偿后健康对账。', '触发补偿', {
+      type: 'warning',
+      confirmButtonText: '补偿',
+      cancelButtonText: '取消'
+    })
+    acting.value = true
+    detail.value = await compensateExecution(detail.value.id)
+    if (isActive(detail.value.status)) {
+      startPolling()
+      ElMessage.success('已提交后台补偿，正在回退…')
+    } else {
+      ElMessage.success('补偿已完成')
+    }
+  } catch (failure) {
+    if (failure !== 'cancel') ElMessage.error(failure.message || '补偿提交失败，请刷新后重试')
   } finally {
     acting.value = false
   }
@@ -284,6 +352,7 @@ async function onCancel() {
 }
 
 onMounted(load)
+onUnmounted(stopPolling)
 </script>
 
 <style scoped>
