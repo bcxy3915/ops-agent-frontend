@@ -85,9 +85,12 @@
         <div v-else-if="detail.actionType === 'ROLLBACK'" class="muted">回退类动作不部署新产物，使用保留的历史版本快照。</div>
       </section>
 
-      <section v-if="detail.observationNote" class="card">
+      <section v-if="detail.observationNote || detail.status === 'OBSERVING'" class="card">
         <h3>验证器与观察窗</h3>
-        <p class="muted">{{ detail.observationNote }}</p>
+        <p v-if="detail.observationNote" class="muted">{{ detail.observationNote }}</p>
+        <div v-if="detail.observationDueAt" class="meta-grid">
+          <div><span>观察窗截止</span>{{ taskTime(detail.observationDueAt) }}</div>
+        </div>
       </section>
 
       <section v-if="canOperate" class="card actions">
@@ -107,6 +110,7 @@
           触发补偿
         </el-button>
         <el-button v-else-if="detail.status === 'COMPENSATING'" type="primary" disabled>补偿中…</el-button>
+        <el-button v-else-if="detail.status === 'OBSERVING'" type="warning" disabled>观察中…</el-button>
         <el-button v-else-if="isActive(detail.status)" type="primary" disabled>执行中…</el-button>
         <el-button v-if="!isTerminal(detail.status)" type="danger" plain :loading="acting" @click="onCancel">
           取消记录
@@ -135,7 +139,7 @@ const acting = ref(false)
 const error = ref('')
 
 const TERMINAL = ['SUCCEEDED', 'FAILED', 'COMPENSATED', 'CANCELED', 'UNKNOWN']
-const ACTIVE = ['EXECUTING', 'VERIFYING', 'COMPENSATING']
+const ACTIVE = ['EXECUTING', 'VERIFYING', 'OBSERVING', 'COMPENSATING']
 const POLL_INTERVAL = 1500
 let pollTimer = null
 

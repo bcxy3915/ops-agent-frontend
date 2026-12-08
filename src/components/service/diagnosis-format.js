@@ -68,6 +68,7 @@ export const EXECUTION_STATUS = {
   APPROVED: { label: '待执行', type: 'primary' },
   EXECUTING: { label: '执行中', type: 'primary' },
   VERIFYING: { label: '验证中', type: 'primary' },
+  OBSERVING: { label: '观察中', type: 'warning' },
   SUCCEEDED: { label: '执行成功', type: 'success' },
   FAILED: { label: '执行失败', type: 'danger' },
   COMPENSATING: { label: '补偿中', type: 'warning' },

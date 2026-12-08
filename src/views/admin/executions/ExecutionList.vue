@@ -9,7 +9,7 @@
     </div>
     <el-tabs v-model="statusTab">
       <el-tab-pane label="全部" name="ALL" />
-      <el-tab-pane label="执行中 / 验证中" name="ACTIVE" />
+      <el-tab-pane label="执行 / 观察中" name="ACTIVE" />
       <el-tab-pane label="待预览 / 待批准" name="PENDING" />
       <el-tab-pane label="成功" name="SUCCEEDED" />
       <el-tab-pane label="失败 / 已补偿" name="CLOSED" />
@@ -59,7 +59,7 @@ const loading = ref(false)
 const error = ref('')
 
 const TAB_STATUS = {
-  ACTIVE: ['EXECUTING', 'VERIFYING', 'COMPENSATING'],
+  ACTIVE: ['EXECUTING', 'VERIFYING', 'OBSERVING', 'COMPENSATING'],
   PENDING: ['PENDING_DRYRUN', 'DRY_RUN_READY', 'APPROVED'],
   SUCCEEDED: ['SUCCEEDED'],
   CLOSED: ['FAILED', 'COMPENSATED', 'CANCELED', 'UNKNOWN'],
