@@ -61,7 +61,10 @@
       <p v-if="!report.steps?.length" class="muted">未触发多路取证。</p>
       <h3>证据详情</h3>
       <details v-for="item in evidence" :key="item.id" :ref="el => bindEvidence(item.id, el)" class="evidence">
-        <summary><el-tag size="small">{{ item.id }}</el-tag> {{ agentName(item.agent) }} · {{ ACTION_NAMES[item.type] || item.type }} <span class="muted"> · {{ taskTime(item.collectedAt) }}</span></summary>
+        <summary><el-tag size="small">{{ item.id }}</el-tag> {{ agentName(item.agent) }} · {{ ACTION_NAMES[item.type] || item.type }}
+          <el-tag size="small" :type="obsStatus(item).type">{{ obsStatus(item).label }}</el-tag>
+          <el-tag v-if="item.errorCode" size="small" type="danger">{{ item.errorCode }}</el-tag>
+          <span class="muted"> · {{ taskTime(item.collectedAt) }}</span></summary>
         <pre>{{ JSON.stringify(item.data, null, 2) }}</pre>
       </details>
     </template>
@@ -75,7 +78,7 @@
 
 <script setup>
 import { computed, onBeforeUpdate } from 'vue'
-import { ACTION_NAMES, AGENT_NAMES, CONFIDENCES, LOCATION_TYPES, STOP_REASONS, TASK_STATES, taskTime } from './diagnosis-format'
+import { ACTION_NAMES, AGENT_NAMES, CONFIDENCES, LOCATION_TYPES, OBSERVATION_STATUSES, STOP_REASONS, TASK_STATES, observationStatusOf, taskTime } from './diagnosis-format'
 const props = defineProps({ task: { type: Object, required: true } })
 const report = computed(() => props.task.evidence?.find(e => e.evidenceType === 'TROUBLESHOOT_REPORT')?.troubleshootReport)
 const evidence = computed(() => report.value?.evidence || [])
@@ -105,6 +108,15 @@ const stepCount = computed(() => report.value?.steps?.length || 0)
  * @returns {string} 展示名
  */
 function agentName(agent) { return AGENT_NAMES[agent] || agent || '未知专家' }
+
+/**
+ * 读取证据观察状态字典，未知状态回退到 info 标签。
+ * @param {object} item 报告证据对象
+ * @returns {{label:string,type:string}} 状态标签
+ */
+function obsStatus(item) {
+  return OBSERVATION_STATUSES[observationStatusOf(item)] || OBSERVATION_STATUSES.UNKNOWN
+}
 
 const evidenceNodes = new Map()
 onBeforeUpdate(() => evidenceNodes.clear())

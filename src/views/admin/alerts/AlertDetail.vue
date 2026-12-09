@@ -268,6 +268,7 @@
                     <summary>
                       <span class="al-ev-type">{{ ev.evidenceType }}</span>
                       <span class="al-ev-id">{{ ev.id }}</span>
+                      <el-tag v-if="ev.data" size="small" :type="obsStatus(ev).type">{{ obsStatus(ev).label }}</el-tag>
                       <span class="al-ev-time">{{ taskTime(ev.observedAt) }}</span>
                     </summary>
                     <pre>{{ evidenceText(ev) }}</pre>
@@ -491,7 +492,8 @@ import { getFailureSnapshot, listFailureSnapshots } from '@/api/snapshot'
 import { listNotificationRecords } from '@/api/notifications'
 import { listTasksByAlertEvent } from '@/api/agent-tasks'
 import {
-  TASK_STATES, TASK_TYPES, OUTCOMES, CONFIDENCES, STOP_REASONS, ACTION_NAMES, taskTime,
+  TASK_STATES, TASK_TYPES, OUTCOMES, CONFIDENCES, STOP_REASONS, ACTION_NAMES, OBSERVATION_STATUSES,
+  observationStatusOf, taskTime,
 } from '@/components/service/diagnosis-format'
 import { useAuthStore } from '@/stores/auth'
 
@@ -591,6 +593,14 @@ function evidenceText(ev) {
   if (ev.report) return ev.report.status || ''
   if (ev.data) return JSON.stringify(ev.data, null, 2)
   return ''
+}
+/**
+ * 读取步骤级证据的观察状态标签；报告类证据不展示采集状态。
+ * @param {object} ev 任务级证据
+ * @returns {{label:string,type:string}} 状态标签
+ */
+function obsStatus(ev) {
+  return OBSERVATION_STATUSES[observationStatusOf(ev)] || OBSERVATION_STATUSES.UNKNOWN
 }
 
 // P1 规格 4：参考知识辅助

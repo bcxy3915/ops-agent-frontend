@@ -35,7 +35,10 @@
       <p v-if="!initialEvidence && !report.steps?.length" class="muted">暂无已记录的取证步骤。</p>
       <h3>证据详情</h3>
       <details v-for="item in evidence" :key="item.id" :ref="el => bindEvidence(item.id, el)" class="evidence">
-        <summary><el-tag size="small">{{ item.id }}</el-tag> {{ evidenceName(item.type) }} <span class="muted"> · {{ taskTime(item.collectedAt) }}</span></summary>
+        <summary><el-tag size="small">{{ item.id }}</el-tag> {{ evidenceName(item.type) }}
+          <el-tag size="small" :type="obsStatus(item).type">{{ obsStatus(item).label }}</el-tag>
+          <el-tag v-if="item.errorCode" size="small" type="danger">{{ item.errorCode }}</el-tag>
+          <span class="muted"> · {{ taskTime(item.collectedAt) }}</span></summary>
         <pre>{{ JSON.stringify(item.data, null, 2) }}</pre>
       </details>
       <p v-if="!evidence.length" class="muted">暂无可展示的证据。</p>
@@ -51,7 +54,7 @@
 
 <script setup>
 import { computed, onBeforeUpdate } from 'vue'
-import { ACTION_NAMES, OUTCOMES, STOP_REASONS, TASK_STATES, taskTime } from './diagnosis-format'
+import { ACTION_NAMES, OBSERVATION_STATUSES, OUTCOMES, STOP_REASONS, TASK_STATES, observationStatusOf, taskTime } from './diagnosis-format'
 const props = defineProps({ task: { type: Object, required: true } })
 const report = computed(() => props.task.evidence?.find(e => e.evidenceType === 'DIAGNOSIS_REPORT')?.diagnosisReport)
 const evidence = computed(() => report.value?.evidence || [])
@@ -60,16 +63,26 @@ const inspectionEvidence = computed(() => (props.task.evidence || []).filter(e =
 const state = computed(() => TASK_STATES[props.task.status] || { label: props.task.status || '未知状态', type: 'info' })
 const outcome = computed(() => OUTCOMES[props.task.outcome] || { label: props.task.outcome || '尚无结论', type: 'info' })
 /**
+ * 读取证据观察状态字典，未知状态回退到 info 标签。
+ * @param {object} item 报告证据对象
+ * @returns {{label:string,type:string}} 状态标签
+ */
+function obsStatus(item) {
+  return OBSERVATION_STATUSES[observationStatusOf(item)] || OBSERVATION_STATUSES.UNKNOWN
+}
+
+/**
  * 区分工具执行和数据完整性，不将证据不足显示成正常。
  * @param {object} step 当前取证步骤
  * @returns {{label:string,warning:boolean}} 步骤展示状态
  */
 function stepResult(step) {
   if (step.status !== 'SUCCEEDED') return { label: step.status === 'FAILED' ? '取证失败' : step.status || '状态未知', warning: true }
-  const data = evidence.value.find(item => item.id === step.evidenceId)?.data
-  const statuses = [data?.status, data?.previous?.status, data?.current?.status].filter(Boolean)
-  const incomplete = statuses.some(status => ['PARTIAL', 'UNAVAILABLE', 'TRUNCATED', 'INSUFFICIENT_EVIDENCE', 'INVALID'].includes(status))
-  return { label: incomplete ? '取证已执行 · 证据不完整或不可用' : statuses.includes('ABNORMAL') ? '取证已执行 · 发现异常' : '取证完成', warning: incomplete || statuses.includes('ABNORMAL') }
+  const item = evidence.value.find(entry => entry.id === step.evidenceId)
+  const observation = observationStatusOf(item)
+  const incomplete = ['PARTIAL', 'UNAVAILABLE', 'UNKNOWN'].includes(observation)
+  const abnormal = item?.healthStatus === 'ABNORMAL' || item?.data?.status === 'ABNORMAL'
+  return { label: incomplete ? '取证已执行 · 证据不完整或不可用' : abnormal ? '取证已执行 · 发现异常' : '取证完成', warning: incomplete || abnormal }
 }
 const evidenceNodes = new Map()
 onBeforeUpdate(() => evidenceNodes.clear())

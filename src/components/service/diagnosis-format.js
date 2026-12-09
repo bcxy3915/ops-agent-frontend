@@ -29,6 +29,34 @@ export const CONFIDENCES = {
   LOW: { label: '低置信度', type: 'warning' },
   INSUFFICIENT: { label: '证据不足', type: 'danger' },
 }
+/** 采集观察状态：完整可用 / 部分证据 / 不可用 / 无法判定。 */
+export const OBSERVATION_STATUSES = {
+  AVAILABLE: { label: '完整可用', type: 'success' },
+  PARTIAL: { label: '部分证据', type: 'warning' },
+  UNAVAILABLE: { label: '不可用', type: 'danger' },
+  UNKNOWN: { label: '状态未知', type: 'info' },
+}
+/** 旧载荷内层状态到观察状态的兜底映射，兼容未带统一状态字段的历史证据。 */
+const LEGACY_OBSERVATION = {
+  PARTIAL: 'PARTIAL', TRUNCATED: 'PARTIAL', INVALID: 'PARTIAL', INSUFFICIENT_EVIDENCE: 'PARTIAL',
+  UNAVAILABLE: 'UNAVAILABLE',
+}
+
+/**
+ * 读取证据的采集观察状态；优先统一字段，缺失时从载荷内层状态兜底推断。
+ * @param {object} item 报告证据对象
+ * @returns {string} AVAILABLE/PARTIAL/UNAVAILABLE/UNKNOWN
+ */
+export function observationStatusOf(item) {
+  if (!item) return 'UNKNOWN'
+  if (item.status && OBSERVATION_STATUSES[item.status]) return item.status
+  const inner = item.data?.status
+  if (inner && LEGACY_OBSERVATION[inner]) return LEGACY_OBSERVATION[inner]
+  if (inner === 'AVAILABLE' || inner === 'HEALTHY' || inner === 'ABNORMAL' || inner === 'UP' || inner === 'DOWN') {
+    return 'AVAILABLE'
+  }
+  return 'UNKNOWN'
+}
 export const RECOMMENDATIONS = {
   NONE: { label: '无需动作', type: 'info' },
   MANUAL_INVESTIGATE: { label: '需人工排查', type: 'warning' },
