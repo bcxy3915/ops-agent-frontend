@@ -124,7 +124,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getExecution, approveExecution, runExecution, cancelExecution, dryRunExecution, uploadExecutionArtifact, compensateExecution } from '@/api/agent-tasks'
+import { getExecution, approveExecution, runExecution, cancelExecution, dryRunExecution, uploadExecutionArtifact, compensateExecution, subscribeExecution } from '@/api/agent-tasks'
 import { useAuthStore } from '@/stores/auth'
 import { EXECUTION_ACTIONS, EXECUTION_STATUS, EXECUTION_DEPLOY_MODES, taskTime } from '@/components/service/diagnosis-format'
 
@@ -142,6 +142,7 @@ const TERMINAL = ['SUCCEEDED', 'FAILED', 'COMPENSATED', 'CANCELED', 'UNKNOWN']
 const ACTIVE = ['EXECUTING', 'VERIFYING', 'OBSERVING', 'COMPENSATING']
 const POLL_INTERVAL = 1500
 let pollTimer = null
+let streamHandle = null
 
 /**
  * 判断是否终态。
@@ -169,10 +170,40 @@ function stopPolling() {
   }
 }
 
-/** 启动终态轮询；避免重复注册。 */
+/** 关闭 SSE 订阅并清理句柄。 */
+function stopStreaming() {
+  if (streamHandle) {
+    streamHandle.close()
+    streamHandle = null
+  }
+}
+
+/** 启动终态轮询；SSE 不可用时的降级兜底，避免重复注册。 */
 function startPolling() {
   if (pollTimer !== null) return
   pollTimer = setInterval(() => { load() }, POLL_INTERVAL)
+}
+
+/**
+ * 订阅 SSE 实时推送：收到快照更新详情，终态关闭流；流失败降级为轮询。
+ * 重复调用先关闭旧订阅，避免重叠连接。
+ */
+function startStreaming() {
+  stopStreaming()
+  stopPolling()
+  streamHandle = subscribeExecution(route.params.id, {
+    onSnapshot(next) {
+      detail.value = next
+      if (isTerminal(next.status)) stopStreaming()
+    },
+    onDone() {
+      stopStreaming()
+    },
+    onError() {
+      stopStreaming()
+      startPolling()
+    }
+  })
 }
 
 /**
@@ -187,7 +218,7 @@ function stepTagType(status) {
 }
 
 /**
- * 加载执行详情；终态停止轮询，进行中保持轮询。
+ * 加载执行详情；终态停止订阅与轮询，进行中建立 SSE 订阅。
  * @returns {Promise<void>} 加载完成
  */
 async function load() {
@@ -198,8 +229,9 @@ async function load() {
     detail.value = await getExecution(route.params.id)
     if (isTerminal(detail.value.status)) {
       stopPolling()
+      stopStreaming()
     } else if (isActive(detail.value.status)) {
-      startPolling()
+      startStreaming()
     }
   } catch (failure) {
     error.value = `执行详情加载失败：${failure.message || '请稍后刷新'}`
@@ -283,7 +315,7 @@ async function onApprove() {
 }
 
 /**
- * 触发受控执行：提交后台编排，随后轮询终态。
+ * 触发受控执行：提交后台编排，随后订阅 SSE 推送详情。
  * @returns {Promise<void>} 操作完成
  */
 async function onExecute() {
@@ -296,7 +328,7 @@ async function onExecute() {
     acting.value = true
     detail.value = await runExecution(detail.value.id)
     if (isActive(detail.value.status)) {
-      startPolling()
+      startStreaming()
       ElMessage.success('已提交后台执行，正在编排…')
     } else {
       ElMessage.success('执行编排已完成')
@@ -309,7 +341,7 @@ async function onExecute() {
 }
 
 /**
- * 触发补偿：把失败的重新部署现场回退到变更前快照，随后轮询补偿终态。
+ * 触发补偿：把失败的重新部署现场回退到变更前快照，随后订阅 SSE 推送补偿进度。
  * @returns {Promise<void>} 操作完成
  */
 async function onCompensate() {
@@ -322,7 +354,7 @@ async function onCompensate() {
     acting.value = true
     detail.value = await compensateExecution(detail.value.id)
     if (isActive(detail.value.status)) {
-      startPolling()
+      startStreaming()
       ElMessage.success('已提交后台补偿，正在回退…')
     } else {
       ElMessage.success('补偿已完成')
@@ -356,7 +388,10 @@ async function onCancel() {
 }
 
 onMounted(load)
-onUnmounted(stopPolling)
+onUnmounted(() => {
+  stopPolling()
+  stopStreaming()
+})
 </script>
 
 <style scoped>

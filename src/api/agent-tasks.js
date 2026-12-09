@@ -1,4 +1,5 @@
 import request from './request'
+import { useAuthStore } from '@/stores/auth'
 
 /**
  * 发起同步只读诊断，仅对本接口延长等待时间，不改变其他请求。
@@ -155,4 +156,73 @@ export async function cancelExecution(id, comment) {
  */
 export async function compensateExecution(id) {
   return request.post(`/agent-executions/${encodeURIComponent(id)}/compensate`)
+}
+
+/**
+ * 订阅执行详情变更（SSE）。
+ * 后端首条推送当前快照，状态迁移 / 步骤落库后推送最新详情，终态后关闭流。
+ * 凭证走请求头（EventSource 不支持自定义头，故用 fetch + ReadableStream 解析）。
+ * @param {string} id 执行记录标识
+ * @param {object} callbacks 回调：onSnapshot(详情)、onDone(流结束)、onError(失败)
+ * @returns {{close: Function}} 关闭订阅的句柄
+ */
+export function subscribeExecution(id, { onSnapshot, onDone, onError }) {
+  const authStore = useAuthStore()
+  const controller = new AbortController()
+  let stopped = false
+
+  fetch(`/api/agent-executions/${encodeURIComponent(id)}/events`, {
+    headers: {
+      Accept: 'text/event-stream',
+      Authorization: `Bearer ${authStore.token}`
+    },
+    signal: controller.signal
+  }).then(async (response) => {
+    if (!response.ok) {
+      if (response.status === 401) throw new Error('登录已过期，请重新登录')
+      if (response.status === 403) throw new Error('权限不足')
+      if (response.status === 429) throw new Error('请求过于频繁，请稍后重试')
+      throw new Error(`请求失败 (${response.status})`)
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8')
+    let buffer = ''
+
+    const handleEvent = (event) => {
+      const dataLines = []
+      for (const line of event.split(/\r?\n/)) {
+        if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).startsWith(' ') ? line.slice(6) : line.slice(5))
+        }
+      }
+      const dataStr = dataLines.join('\n')
+      if (!dataStr) return
+      try {
+        onSnapshot && onSnapshot(JSON.parse(dataStr))
+      } catch (e) {
+        console.warn('执行详情事件解析失败:', e)
+      }
+    }
+
+    while (true) {
+      if (stopped) break
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const events = buffer.split(/\r?\n\r?\n/)
+      buffer = events.pop() || ''
+      events.forEach(handleEvent)
+    }
+    if (!stopped) onDone && onDone()
+  }).catch((err) => {
+    if (stopped || err.name === 'AbortError') return
+    onError && onError(err)
+  })
+
+  return {
+    close() {
+      stopped = true
+      controller.abort()
+    }
+  }
 }
