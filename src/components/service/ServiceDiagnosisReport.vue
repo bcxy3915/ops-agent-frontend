@@ -37,7 +37,8 @@
       <details v-for="item in evidence" :key="item.id" :ref="el => bindEvidence(item.id, el)" class="evidence">
         <summary><el-tag size="small">{{ item.id }}</el-tag> {{ evidenceName(item.type) }}
           <el-tag size="small" :type="obsStatus(item).type">{{ obsStatus(item).label }}</el-tag>
-          <el-tag v-if="item.errorCode" size="small" type="danger">{{ item.errorCode }}</el-tag>
+          <el-tag v-if="healthTag(item)" size="small" :type="healthTag(item).type">{{ healthTag(item).label }}</el-tag>
+          <el-tag v-if="item.errorCode" size="small" type="danger" :title="item.errorCode">{{ reasonLabel(item.errorCode) }}</el-tag>
           <span class="muted"> · {{ taskTime(item.collectedAt) }}</span></summary>
         <pre>{{ JSON.stringify(item.data, null, 2) }}</pre>
       </details>
@@ -54,7 +55,7 @@
 
 <script setup>
 import { computed, onBeforeUpdate } from 'vue'
-import { ACTION_NAMES, OBSERVATION_STATUSES, OUTCOMES, STOP_REASONS, TASK_STATES, observationStatusOf, taskTime } from './diagnosis-format'
+import { ACTION_NAMES, HEALTH_STATUS, OBSERVATION_STATUSES, OUTCOMES, STOP_REASONS, TASK_STATES, observationStatusOf, reasonLabel, taskTime } from './diagnosis-format'
 const props = defineProps({ task: { type: Object, required: true } })
 const report = computed(() => props.task.evidence?.find(e => e.evidenceType === 'DIAGNOSIS_REPORT')?.diagnosisReport)
 const evidence = computed(() => report.value?.evidence || [])
@@ -69,6 +70,16 @@ const outcome = computed(() => OUTCOMES[props.task.outcome] || { label: props.ta
  */
 function obsStatus(item) {
   return OBSERVATION_STATUSES[observationStatusOf(item)] || OBSERVATION_STATUSES.UNKNOWN
+}
+
+/**
+ * 读取底层健康 / 可达结论标签；无可识别结论时不展示。
+ * @param {object} item 报告证据对象
+ * @returns {{label:string,type:string}|null} 健康结论标签
+ */
+function healthTag(item) {
+  const status = item?.healthStatus || item?.data?.status
+  return HEALTH_STATUS[status] || null
 }
 
 /**

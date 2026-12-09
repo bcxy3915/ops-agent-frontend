@@ -682,8 +682,10 @@ async function load() {
       snapshotJson.value = JSON.stringify(snap.snapshot, null, 2)
     }
 
-    // 4. 通知记录
-    records.value = (await listNotificationRecords({ alertEventId: Number(eventId), limit: 20 })) || []
+    // 4. 通知记录（无通知:manage 权限或接口异常时降级为空，不阻断详情其余区块）
+    try {
+      records.value = (await listNotificationRecords({ alertEventId: Number(eventId), limit: 20 })) || []
+    } catch { records.value = [] }
 
     // 5. 升级记录（规格 4.2：处置时间线数据源）
     try {

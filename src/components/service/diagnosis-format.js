@@ -11,6 +11,40 @@ export const OUTCOMES = {
   ABNORMAL: { label: '发现异常', type: 'warning' },
   INSUFFICIENT_EVIDENCE: { label: '证据不足', type: 'warning' },
 }
+/** 缺口 / 失败原因码可读文案：覆盖日志、探针、指标与采集器的固定原因码，未知码原样保留。 */
+export const ERROR_REASONS = {
+  // 日志取证
+  READ_COMPLETED: '读取完成',
+  NO_MATCHES: '窗口内无匹配的 WARN/ERROR',
+  INCOMPLETE_SCAN: '扫描不完整，部分证据',
+  FILE_UNAVAILABLE: '日志文件不可用',
+  INVALID_SOURCE: '日志源配置无效',
+  // 业务探针
+  CHECK_PASSED: '探针检查通过',
+  LATENCY_EXCEEDED: '响应耗时超阈值',
+  UNEXPECTED_HTTP_STATUS: '响应状态码不符',
+  BUSINESS_ASSERTION_FAILED: '业务断言不匹配',
+  ACCESS_OR_REDIRECT: '鉴权失败或被重定向',
+  INVALID_CONFIGURATION: '探针配置无效',
+  RESPONSE_TOO_LARGE: '响应体超限',
+  INVALID_JSON: '响应非合法 JSON',
+  REQUEST_FAILED: '请求连接失败',
+  // 采集器 / 编排
+  TOOL_EXECUTION_FAILED: '工具执行失败',
+  INTERRUPTED: '执行被中断',
+  // 指标窗口内层状态
+  TRUNCATED: '采样截断',
+}
+
+/**
+ * 把固定原因码翻译成可读文案；未知码原样返回，便于排查时保留原始标识。
+ * @param {string} code 证据级或载荷内层原因码
+ * @returns {string} 可读文案或原始码
+ */
+export function reasonLabel(code) {
+  if (!code) return ''
+  return ERROR_REASONS[code] || code
+}
 export const TASK_TYPES = {
   INSPECTION: '规则巡检',
   DIAGNOSIS: '自主诊断',
@@ -36,26 +70,57 @@ export const OBSERVATION_STATUSES = {
   UNAVAILABLE: { label: '不可用', type: 'danger' },
   UNKNOWN: { label: '状态未知', type: 'info' },
 }
+/** 底层健康 / 可达结论：服务健康检查与探针结论共用，载体层原样透传不跨域归一。 */
+export const HEALTH_STATUS = {
+  UP: { label: '正常', type: 'success' },
+  DOWN: { label: '异常', type: 'danger' },
+  UNREACHABLE: { label: '不可达', type: 'danger' },
+  UNKNOWN: { label: '状态未知', type: 'info' },
+  HEALTHY: { label: '健康', type: 'success' },
+  ABNORMAL: { label: '异常', type: 'warning' },
+  INSUFFICIENT_EVIDENCE: { label: '证据不足', type: 'warning' },
+}
 /** 旧载荷内层状态到观察状态的兜底映射，兼容未带统一状态字段的历史证据。 */
 const LEGACY_OBSERVATION = {
   PARTIAL: 'PARTIAL', TRUNCATED: 'PARTIAL', INVALID: 'PARTIAL', INSUFFICIENT_EVIDENCE: 'PARTIAL',
   UNAVAILABLE: 'UNAVAILABLE',
 }
 
+/** 观察状态强度排序：序号越大越弱，多证据取最弱。 */
+const OBS_RANK = { AVAILABLE: 0, PARTIAL: 1, UNAVAILABLE: 2, UNKNOWN: 3 }
+
+/**
+ * 把旧载荷内层状态归一为观察状态，无法识别返回 null。
+ * @param {string} inner 内层状态值
+ * @returns {string|null} 归一后的观察状态
+ */
+function mapObservationInner(inner) {
+  if (!inner) return null
+  if (LEGACY_OBSERVATION[inner]) return LEGACY_OBSERVATION[inner]
+  if (inner === 'AVAILABLE' || inner === 'HEALTHY' || inner === 'ABNORMAL' || inner === 'UP' || inner === 'DOWN') {
+    return 'AVAILABLE'
+  }
+  return null
+}
+
 /**
  * 读取证据的采集观察状态；优先统一字段，缺失时从载荷内层状态兜底推断。
+ * 指标窗口载荷按上一窗口 / 当前窗口分别下钻，多窗口取最弱状态。
  * @param {object} item 报告证据对象
  * @returns {string} AVAILABLE/PARTIAL/UNAVAILABLE/UNKNOWN
  */
 export function observationStatusOf(item) {
   if (!item) return 'UNKNOWN'
-  if (item.status && OBSERVATION_STATUSES[item.status]) return item.status
-  const inner = item.data?.status
-  if (inner && LEGACY_OBSERVATION[inner]) return LEGACY_OBSERVATION[inner]
-  if (inner === 'AVAILABLE' || inner === 'HEALTHY' || inner === 'ABNORMAL' || inner === 'UP' || inner === 'DOWN') {
-    return 'AVAILABLE'
-  }
-  return 'UNKNOWN'
+  const data = item.data || {}
+  const candidates = []
+  if (item.status && OBSERVATION_STATUSES[item.status]) candidates.push(item.status)
+  candidates.push(mapObservationInner(data.status))
+  if (data.previous) candidates.push(mapObservationInner(data.previous.status))
+  if (data.current) candidates.push(mapObservationInner(data.current.status))
+  candidates.push(mapObservationInner(item.report?.status))
+  const mapped = candidates.filter(Boolean)
+  if (!mapped.length) return 'UNKNOWN'
+  return mapped.reduce((worst, s) => (OBS_RANK[s] > OBS_RANK[worst] ? s : worst))
 }
 export const RECOMMENDATIONS = {
   NONE: { label: '无需动作', type: 'info' },
