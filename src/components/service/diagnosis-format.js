@@ -3,6 +3,8 @@ export const TASK_STATES = {
   SUCCEEDED: { label: '执行完成', type: 'success' },
   NEEDS_MANUAL: { label: '需人工处理', type: 'warning' },
   FAILED: { label: '执行失败', type: 'danger' },
+  CANCELED: { label: '已取消', type: 'info' },
+  UNKNOWN: { label: '状态未知', type: 'info' },
 }
 export const OUTCOMES = {
   HEALTHY: { label: '未发现规则异常', type: 'success' },

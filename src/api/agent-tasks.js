@@ -38,6 +38,16 @@ export async function getAgentTask(taskId) {
 }
 
 /**
+ * 按来源告警事件查询可见受控诊断任务，告警详情据此关联诊断报告。
+ * @param {string} alertEventId 告警事件标识
+ * @returns {Promise<Array>} 关联的诊断任务详情列表，无关联返回空
+ */
+export async function listTasksByAlertEvent(alertEventId) {
+  if (!alertEventId) return []
+  return request.get(`/agent-tasks/by-alert/${encodeURIComponent(alertEventId)}`)
+}
+
+/**
  * 请求取消在途的诊断 / 排障 / 巡检任务；后台在步骤间隙协同停止，已发出的模型 / 工具调用不保证撤销。
  * @param {string} taskId 任务标识
  * @returns {Promise<object>} 更新后的任务详情

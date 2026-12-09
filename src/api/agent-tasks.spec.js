@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { subscribeExecution } from "./agent-tasks";
+import { subscribeExecution, listTasksByAlertEvent } from "./agent-tasks";
 
-vi.mock("./request", () => ({ default: {} }));
+const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
+vi.mock("./request", () => ({ default: { get: getMock } }));
 vi.mock("@/stores/auth", () => ({ useAuthStore: () => ({ token: "test-token" }) }));
 
 /**
@@ -23,7 +24,7 @@ function responseFor(chunks) {
   };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); getMock.mockReset(); });
 
 describe("执行详情 SSE 订阅", () => {
   it("分片推送多条详情快照，逐条解析回调，流结束触发 onDone", async () => {
@@ -62,5 +63,20 @@ describe("执行详情 SSE 订阅", () => {
     }));
     expect(onSnapshot).not.toHaveBeenCalled();
     expect(error.message).toContain("权限不足");
+  });
+});
+
+describe("按告警事件查询受控诊断任务", () => {
+  it("事件 ID 为空时短路返回空数组，不发起请求", async () => {
+    await expect(listTasksByAlertEvent("")).resolves.toEqual([]);
+    await expect(listTasksByAlertEvent(null)).resolves.toEqual([]);
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it("事件 ID 存在时按事件路径查询受控诊断任务", async () => {
+    getMock.mockResolvedValue([{ id: "task-1", alertEventId: "42" }]);
+    const result = await listTasksByAlertEvent("42");
+    expect(getMock).toHaveBeenCalledWith("/agent-tasks/by-alert/42");
+    expect(result).toHaveLength(1);
   });
 });

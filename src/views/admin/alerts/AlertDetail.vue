@@ -203,6 +203,80 @@
               </div>
             </div>
 
+            <!-- 受控诊断任务 -->
+            <div v-for="task in controlledTasks" :key="task.id" class="kb-card" style="margin-bottom: 16px">
+              <div class="al-card-hd">
+                <div class="al-card-title">
+                  <el-icon color="var(--primary)"><Cpu /></el-icon>
+                  受控诊断任务
+                </div>
+                <span class="al-task-tags">
+                  <el-tag size="small" :type="stateMeta(task).type">{{ stateMeta(task).label }}</el-tag>
+                  <el-tag v-if="outcomeMeta(task)" size="small" :type="outcomeMeta(task).type" effect="light">{{ outcomeMeta(task).label }}</el-tag>
+                </span>
+              </div>
+              <div class="al-card-bd">
+                <div class="al-task-meta">
+                  <div><label>任务</label><span>{{ task.id }}</span></div>
+                  <div><label>类型</label><span>{{ TASK_TYPES[task.taskType] || task.taskType }}</span></div>
+                  <div><label>发起人</label><span>{{ task.requestedBy || '-' }}</span></div>
+                  <div><label>开始</label><span>{{ taskTime(task.createdAt) }}</span></div>
+                  <div><label>完成</label><span>{{ taskTime(task.completedAt) }}</span></div>
+                </div>
+
+                <template v-if="taskReport(task)">
+                  <div class="al-block" v-if="taskReport(task).rootCause || taskReport(task).summary">
+                    <div class="al-lab">诊断结论</div>
+                    <div class="al-text">{{ taskReport(task).rootCause || taskReport(task).summary }}</div>
+                  </div>
+                  <div class="al-block" v-if="taskReport(task).limitations">
+                    <div class="al-lab">证据局限 / 不足原因</div>
+                    <div class="al-text">{{ taskReport(task).limitations }}</div>
+                  </div>
+                  <div class="al-block" v-if="taskReport(task).reason">
+                    <div class="al-lab">停止原因</div>
+                    <div class="al-text">{{ STOP_REASONS[taskReport(task).reason] || taskReport(task).reason }}</div>
+                  </div>
+                  <div class="al-block" v-if="task.troubleshootReport?.confidence">
+                    <div class="al-lab">置信度</div>
+                    <el-tag size="small" :type="(CONFIDENCES[task.troubleshootReport.confidence] || {}).type || 'info'">
+                      {{ (CONFIDENCES[task.troubleshootReport.confidence] || {}).label || task.troubleshootReport.confidence }}
+                    </el-tag>
+                  </div>
+                  <div class="al-block al-reco" v-if="taskReport(task).recommendationSummary">
+                    <div class="al-lab">人工建议（需审核，不自动执行）</div>
+                    <div class="al-text">{{ taskReport(task).recommendationSummary }}</div>
+                  </div>
+                </template>
+
+                <div class="al-lab al-steps-title">取证步骤 <small>状态 · 起止时间 · 失败码</small></div>
+                <ul class="al-steps">
+                  <li v-for="st in (task.steps || [])" :key="st.id">
+                    <span class="al-step-dot" :class="stepStatusCls(st.status)">{{ stepStatusDot(st.status) }}</span>
+                    <div class="al-step-body">
+                      <div class="al-step-name">{{ st.stepNo }}. {{ ACTION_NAMES[st.skill] || st.skill }}</div>
+                      <div class="al-step-meta">{{ taskTime(st.startedAt) }} → {{ st.completedAt ? taskTime(st.completedAt) : '进行中' }}
+                        <span v-if="st.errorCode" class="al-step-err">失败码 {{ st.errorCode }}</span>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+
+                <div class="al-lab al-steps-title">证据详情</div>
+                <div v-if="(task.evidence || []).length" class="al-ev-list">
+                  <details v-for="ev in task.evidence" :key="ev.id" class="al-ev">
+                    <summary>
+                      <span class="al-ev-type">{{ ev.evidenceType }}</span>
+                      <span class="al-ev-id">{{ ev.id }}</span>
+                      <span class="al-ev-time">{{ taskTime(ev.observedAt) }}</span>
+                    </summary>
+                    <pre>{{ evidenceText(ev) }}</pre>
+                  </details>
+                </div>
+                <el-empty v-else description="暂无可展示的证据" :image-size="60" />
+              </div>
+            </div>
+
             <!-- 故障快照 -->
             <div class="kb-card">
               <div class="al-card-hd">
@@ -415,6 +489,10 @@ import {
 import { listDiagnoses, followUpDiagnosis, triggerDiagnosis } from '@/api/diagnosis'
 import { getFailureSnapshot, listFailureSnapshots } from '@/api/snapshot'
 import { listNotificationRecords } from '@/api/notifications'
+import { listTasksByAlertEvent } from '@/api/agent-tasks'
+import {
+  TASK_STATES, TASK_TYPES, OUTCOMES, CONFIDENCES, STOP_REASONS, ACTION_NAMES, taskTime,
+} from '@/components/service/diagnosis-format'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
@@ -438,6 +516,7 @@ const followVisible = ref(false)
 const followQuestion = ref('')
 const followLoading = ref(false)
 const followUps = ref([])
+const controlledTasks = ref([])
 
 // 标记恢复（规格 2.4）
 const resolveVisible = ref(false)
@@ -482,6 +561,36 @@ function confCls(c) {
   if (c >= 80) return 'conf-high'
   if (c >= 60) return 'conf-mid'
   return 'conf-low'
+}
+
+// ---- 受控诊断任务展示 ----
+function taskReport(task) {
+  return task.diagnosisReport || task.troubleshootReport || null
+}
+function stateMeta(task) {
+  return TASK_STATES[task.status] || { label: task.status || '-', type: 'info' }
+}
+function outcomeMeta(task) {
+  return task.outcome ? OUTCOMES[task.outcome] || { label: task.outcome, type: 'info' } : null
+}
+function stepStatusCls(st) {
+  if (st === 'SUCCEEDED') return 'ok'
+  if (st === 'FAILED') return 'fail'
+  if (st === 'RUNNING') return 'running'
+  return 'pending'
+}
+function stepStatusDot(st) {
+  if (st === 'SUCCEEDED') return '✓'
+  if (st === 'FAILED') return '!'
+  if (st === 'RUNNING') return '…'
+  return '·'
+}
+function evidenceText(ev) {
+  if (ev.diagnosisReport) return ev.diagnosisReport.summary || ev.diagnosisReport.rootCause || ''
+  if (ev.troubleshootReport) return ev.troubleshootReport.rootCause || ev.troubleshootReport.recommendationSummary || ''
+  if (ev.report) return ev.report.status || ''
+  if (ev.data) return JSON.stringify(ev.data, null, 2)
+  return ''
 }
 
 // P1 规格 4：参考知识辅助
@@ -538,6 +647,13 @@ async function load() {
     diag.value = diags.find((d) => d.status === 'SUCCESS' && !d.question) || diags.find((d) => !d.question) || null
     // P1 规格 3.1：追问记录（question 非空），按时间正序展示
     followUps.value = diags.filter((d) => d.question && d.answer).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+
+    // 受控诊断任务：告警 FIRING 后后台自动创建，按事件 ID 关联
+    try {
+      controlledTasks.value = (await listTasksByAlertEvent(eventId)) || []
+    } catch {
+      controlledTasks.value = []
+    }
 
     // 3. 快照：优先用诊断关联，其次按告警事件查
     let snap = null
@@ -1388,6 +1504,80 @@ onMounted(load)
 .al-followup-hint {
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+/* ============ 受控诊断任务 ============ */
+.al-task-tags { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.al-task-meta {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  background: #F8FAFC;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.al-task-meta label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 3px; }
+.al-task-meta span { font-size: 12.5px; font-weight: 600; color: var(--text-primary); word-break: break-all; }
+.al-reco {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.al-steps-title { margin-top: 14px; }
+.al-steps-title small { color: var(--text-muted); font-weight: 400; margin-left: 6px; }
+.al-steps { list-style: none; margin: 8px 0 0; padding: 0; }
+.al-steps li { display: flex; gap: 12px; padding: 0 0 14px; }
+.al-steps li:last-child { padding-bottom: 0; }
+.al-step-dot {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+.al-step-dot.ok { background: var(--success-bg); color: var(--success); }
+.al-step-dot.fail { background: var(--warning-bg); color: var(--warning); }
+.al-step-dot.running { background: var(--primary-light, #EDF2FC); color: var(--primary); }
+.al-step-dot.pending { background: #EEF1F6; color: var(--text-muted); }
+.al-step-body { flex: 1; min-width: 0; }
+.al-step-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.al-step-meta { font-size: 12px; color: var(--text-muted); margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; }
+.al-step-err { color: var(--danger); }
+.al-ev-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.al-ev { border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.al-ev summary {
+  padding: 10px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+.al-ev-type {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #E0F2FE;
+  color: #0369A1;
+}
+.al-ev-id { font-family: ui-monospace, monospace; color: var(--text-secondary); }
+.al-ev-time { font-size: 11.5px; color: var(--text-muted); margin-left: auto; }
+.al-ev pre {
+  margin: 0 12px 12px;
+  padding: 10px;
+  background: #F6F8FC;
+  border-radius: 6px;
+  font: 12px/1.7 Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 </style>
