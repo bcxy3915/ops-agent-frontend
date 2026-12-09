@@ -92,6 +92,22 @@ const needsConfirmation = computed(() => pendingServices.value.has(props.service
 let generation = 0
 let historyVersion = 0
 let detailVersion = 0
+let pollTimer = null
+const POLL_INTERVAL = 2000
+const MAX_POLL_ROUNDS = 150
+const TERMINAL_STATES = ['SUCCEEDED', 'NEEDS_MANUAL', 'FAILED', 'UNKNOWN']
+
+/**
+ * 判断任务是否已到终态。
+ * @param {string} status 任务状态
+ * @returns {boolean} 终态为 true
+ */
+function isTerminal(status) { return TERMINAL_STATES.includes(status) }
+
+/** 清理待执行的轮询定时器，避免旧任务继续写入当前界面。 */
+function clearPoll() {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null }
+}
 
 /**
  * 翻译任务类型标签。
@@ -107,6 +123,7 @@ function taskTypeName(type) { return TASK_TYPES[type] || type || '任务' }
  */
 function reset() {
   generation++; historyVersion++; detailVersion++
+  clearPoll()
   mode.value = props.initialMode === 'troubleshoot' ? 'troubleshoot' : 'diagnosis'
   phase.value = 'ready'; task.value = null; history.value = []
   historyLoading.value = false; detailLoading.value = false
@@ -121,7 +138,7 @@ watch(() => [auth.token, auth.userId, auth.tenantId, auth.deptId, [...auth.permi
   reset()
   emit('update:modelValue', false)
 })
-onBeforeUnmount(() => { generation++; historyVersion++; detailVersion++ })
+onBeforeUnmount(() => { generation++; historyVersion++; detailVersion++; clearPoll() })
 
 /**
  * 切换报告或执行状态后回到抽屉顶部，避免保留历史列表的滚动位置。
@@ -155,7 +172,48 @@ function beforeClose(done) { if (!running.value) done() }
 function prepare() { if (!running.value) { detailVersion++; detailLoading.value = false; task.value = null; phase.value = 'ready'; scrollTop() } }
 
 /**
- * 发起一次诊断或排障，不自动重试创建请求。
+ * 轮询后台任务详情；到达终态后展示报告，版本变更或卸载时停止写入。
+ * @param {string} taskId 任务标识
+ * @param {number} version 发起时的序列版本
+ * @param {number} rounds 已轮询轮次
+ * @returns {void} 无返回值
+ */
+function schedulePoll(taskId, version, rounds = 0) {
+  clearPoll()
+  pollTimer = setTimeout(async () => {
+    if (version !== generation) return
+    try {
+      const result = await getAgentTask(taskId)
+      if (version !== generation) return
+      if (!result?.id || result.serviceId !== props.service?.id) return
+      task.value = result
+      if (isTerminal(result.status)) {
+        phase.value = 'result'
+        pendingServices.value.delete(props.service.id)
+        scrollTop()
+        if (canRead.value) loadHistory()
+      } else if (rounds + 1 < MAX_POLL_ROUNDS) {
+        schedulePoll(taskId, version, rounds + 1)
+      } else {
+        uncertain.value = true
+        errorText.value = '任务仍在执行，请稍后在最近任务中刷新查看'
+        phase.value = 'error'
+      }
+    } catch (error) {
+      if (version !== generation) return
+      if (rounds + 1 < MAX_POLL_ROUNDS) {
+        schedulePoll(taskId, version, rounds + 1)
+      } else {
+        uncertain.value = true
+        errorText.value = '任务状态查询失败，请稍后刷新'
+        phase.value = 'error'
+      }
+    }
+  }, POLL_INTERVAL)
+}
+
+/**
+ * 发起一次诊断或排障，提交后后台执行，前端轮询终态；不自动重试创建请求。
  * @param {string} kind 'diagnosis' 或 'troubleshoot'
  * @returns {Promise<void>} 请求处理完成
  */
@@ -173,8 +231,13 @@ async function start(kind) {
       : await diagnoseService(serviceId)
     if (version !== generation) return
     if (!result?.id || result.serviceId !== serviceId) throw new Error('诊断响应与当前服务不匹配，请核对任务状态')
-    task.value = result; phase.value = 'result'; scrollTop()
-    if (result.status !== 'RUNNING') pendingServices.value.delete(serviceId)
+    task.value = result
+    if (isTerminal(result.status)) {
+      phase.value = 'result'; scrollTop()
+      pendingServices.value.delete(serviceId)
+    } else {
+      schedulePoll(result.id, version)
+    }
     if (canRead.value) loadHistory()
   } catch (error) {
     if (version !== generation) return

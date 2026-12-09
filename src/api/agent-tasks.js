@@ -2,21 +2,21 @@ import request from './request'
 import { useAuthStore } from '@/stores/auth'
 
 /**
- * 发起同步只读诊断，仅对本接口延长等待时间，不改变其他请求。
+ * 发起只读诊断；任务在后台执行，提交后返回运行中快照，详情通过轮询或 SSE 订阅获取。
  * @param {string} serviceId 已登记服务标识
- * @returns {Promise<object>} 完成后的任务及报告
+ * @returns {Promise<object>} 运行中的任务快照
  */
 export async function diagnoseService(serviceId) {
-  return request.post(`/agent-tasks/services/${encodeURIComponent(serviceId)}/diagnosis`, null, { timeout: 360000 })
+  return request.post(`/agent-tasks/services/${encodeURIComponent(serviceId)}/diagnosis`)
 }
 
 /**
- * 发起多 Agent 只读排障：SQL/日志/指标/探针并行取证 + 根因综合。
+ * 发起多 Agent 只读排障；任务在后台执行，提交后返回运行中快照，详情通过轮询或 SSE 订阅获取。
  * @param {string} serviceId 已登记服务标识
- * @returns {Promise<object>} 完成后的任务及排障报告
+ * @returns {Promise<object>} 运行中的任务快照
  */
 export async function troubleshootService(serviceId) {
-  return request.post(`/agent-tasks/services/${encodeURIComponent(serviceId)}/troubleshoot`, null, { timeout: 360000 })
+  return request.post(`/agent-tasks/services/${encodeURIComponent(serviceId)}/troubleshoot`)
 }
 
 /**
@@ -35,6 +35,15 @@ export async function listServiceTasks(serviceId) {
  */
 export async function getAgentTask(taskId) {
   return request.get(`/agent-tasks/${encodeURIComponent(taskId)}`)
+}
+
+/**
+ * 请求取消在途的诊断 / 排障 / 巡检任务；后台在步骤间隙协同停止，已发出的模型 / 工具调用不保证撤销。
+ * @param {string} taskId 任务标识
+ * @returns {Promise<object>} 更新后的任务详情
+ */
+export async function cancelAgentTask(taskId) {
+  return request.post(`/agent-tasks/${encodeURIComponent(taskId)}/cancel`)
 }
 
 /**
@@ -201,6 +210,75 @@ export function subscribeExecution(id, { onSnapshot, onDone, onError }) {
         onSnapshot && onSnapshot(JSON.parse(dataStr))
       } catch (e) {
         console.warn('执行详情事件解析失败:', e)
+      }
+    }
+
+    while (true) {
+      if (stopped) break
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const events = buffer.split(/\r?\n\r?\n/)
+      buffer = events.pop() || ''
+      events.forEach(handleEvent)
+    }
+    if (!stopped) onDone && onDone()
+  }).catch((err) => {
+    if (stopped || err.name === 'AbortError') return
+    onError && onError(err)
+  })
+
+  return {
+    close() {
+      stopped = true
+      controller.abort()
+    }
+  }
+}
+
+/**
+ * 订阅任务详情变更（SSE）。
+ * 后端首条推送当前快照，状态迁移 / 步骤落库后推送最新详情，终态后关闭流。
+ * 凭证走请求头（EventSource 不支持自定义头，故用 fetch + ReadableStream 解析）。
+ * @param {string} taskId 任务标识
+ * @param {object} callbacks 回调：onSnapshot(详情)、onDone(流结束)、onError(失败)
+ * @returns {{close: Function}} 关闭订阅的句柄
+ */
+export function subscribeAgentTask(taskId, { onSnapshot, onDone, onError }) {
+  const authStore = useAuthStore()
+  const controller = new AbortController()
+  let stopped = false
+
+  fetch(`/api/agent-tasks/${encodeURIComponent(taskId)}/events`, {
+    headers: {
+      Accept: 'text/event-stream',
+      Authorization: `Bearer ${authStore.token}`
+    },
+    signal: controller.signal
+  }).then(async (response) => {
+    if (!response.ok) {
+      if (response.status === 401) throw new Error('登录已过期，请重新登录')
+      if (response.status === 403) throw new Error('权限不足')
+      if (response.status === 429) throw new Error('请求过于频繁，请稍后重试')
+      throw new Error(`请求失败 (${response.status})`)
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8')
+    let buffer = ''
+
+    const handleEvent = (event) => {
+      const dataLines = []
+      for (const line of event.split(/\r?\n/)) {
+        if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).startsWith(' ') ? line.slice(6) : line.slice(5))
+        }
+      }
+      const dataStr = dataLines.join('\n')
+      if (!dataStr) return
+      try {
+        onSnapshot && onSnapshot(JSON.parse(dataStr))
+      } catch (e) {
+        console.warn('任务详情事件解析失败:', e)
       }
     }
 
